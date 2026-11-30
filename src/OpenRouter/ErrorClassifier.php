@@ -242,7 +242,18 @@ final class ErrorClassifier
     {
         $lower = \strtolower($message);
 
-        return \str_contains($lower, 'subscription does not have access to') || \str_contains($lower, 'plan supports only');
+        return self::modelOutsidePlan($message) || \str_contains($lower, 'plan supports only');
+    }
+
+    /**
+     * Whether a refusal names a model the plan does not include: the model is off for this account, unlike a window
+     * outside the plan ("supports only … up to 256K context"), which depends on the length of one request.
+     *
+     * spec: packages/llm/BRIEF.md#moonshot-и-kimi-code
+     */
+    public static function modelOutsidePlan(string $message): bool
+    {
+        return \str_contains(\strtolower($message), 'subscription does not have access to');
     }
 
     /** Seconds from "Please retry in 34.5s" of a Google quota message. */

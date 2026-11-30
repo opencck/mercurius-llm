@@ -102,4 +102,12 @@ final class ErrorClassificationTest extends AsyncTestCase
         self::assertSame(ErrorKind::Timeout, $e->kind);
         self::assertTrue($e->retryable());
     }
+
+    public function testAModelOutsideThePlanIsToldFromAWindowOutsideIt(): void
+    {
+        self::assertTrue(ErrorClassifier::modelOutsidePlan('Kimi Code (403): Your current subscription does not have access to kimi-for-coding-highspeed. Upgrade to higher-tier Kimi Code plans.'));
+        // the window depends on the length of a request, not on the model
+        self::assertFalse(ErrorClassifier::modelOutsidePlan('Your current plan supports only k3 up to 256K context.'));
+        self::assertFalse(ErrorClassifier::modelOutsidePlan('Key disabled'));
+    }
 }
