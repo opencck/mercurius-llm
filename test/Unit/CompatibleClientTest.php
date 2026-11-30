@@ -119,8 +119,9 @@ final class CompatibleClientTest extends AsyncTestCase
             new Message(Role::Assistant, '', [new ToolCall('c1', 'f', '{}')], reasoning: 'why'),
             Message::toolResult('c1', 'ok'),
         ];
-        $body = self::payload('groq', 'openai/gpt-oss-120b', 'high', $history, temperature: 0.4);
+        $body = self::payload('groq', 'qwen/qwen3.8-27b', 'high', $history, temperature: 0.4);
         self::assertSame('default', $body['reasoning_effort']);
+        self::assertSame('high', self::payload('groq', 'openai/gpt-oss-120b', 'max')['reasoning_effort'], 'GPT-OSS takes low, medium and high');
         self::assertSame(0.4, $body['temperature']);
         self::assertSame(1024, $body['max_tokens']);
         self::assertArrayNotHasKey('reasoning_content', self::arrayAt($body, 'messages', 1), 'the strict schema of Groq refuses it');

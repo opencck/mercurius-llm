@@ -139,11 +139,18 @@ final class Presets
     }
 
     /**
+     * GPT-OSS on Groq takes low, medium and high and refuses `default` (live, 2026-11-30: «`reasoning_effort` must be
+     * one of `low`, `medium`, or `high`»); the other reasoning models of Groq take only `default`, as Hermes found.
+     *
      * @return array<string, mixed>
      */
     private static function groq(string $model, ?string $effort): array
     {
-        return $effort === null || $effort === 'none' ? [] : ['reasoning_effort' => 'default'];
+        if ($effort === null || $effort === 'none') {
+            return [];
+        }
+
+        return ['reasoning_effort' => \str_contains(\strtolower($model), 'gpt-oss') ? Effort::clamp($effort, self::THREE) : 'default'];
     }
 
     /**

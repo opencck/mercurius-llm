@@ -203,8 +203,9 @@ Responses API), Anthropic Messages API, Claude в Amazon Bedrock, Gemini API и 
 Провайдеры, говорящие на Chat Completions OpenAI, — данными: `Compatible/Preset` (имя, переменная ключа, известные
 адреса и переменная выбора адреса, образец хоста, путь списка моделей или статический список, автор для каталога
 OpenRouter) и `Compatible/Wire` (отличия тела). `Compatible/Presets` — набор по профилям Hermes; `CompatibleClient`
-— клиент на общем `ChatCompletions` с `Dialect::Compatible`. Проверено на подставных ответах; вживую — ключами Groq,
-GMI и Alibaba (список моделей, короткий вызов).
+— клиент на общем `ChatCompletions` с `Dialect::Compatible`. Проверено на подставных ответах; вживую 2026-11-30 — ключами Groq,
+GMI и Alibaba: поток, вызов инструмента со вложенной схемой, возврат рассуждения и ответ — Groq (`gpt-oss-120b`), Alibaba
+(`qwen4-max`, `kimi-k3.1-pro`, `deepseek-v4.1-flash`, чтение из кеша); GMI при нулевом балансе — 402 `insufficient_credits`.
 
 | Провайдер | Адрес по умолчанию | Ключ | Что своё |
 |---|---|---|---|
@@ -221,7 +222,7 @@ GMI и Alibaba (список моделей, короткий вызов).
 | `tencent-tokenhub` | `tokenhub.tencentmaas.com/v1` | `TOKENHUB_API_KEY` | без усилия — `high`; статический список |
 | `deepinfra`, `fireworks` | `api.deepinfra.com/v1/openai`, `api.fireworks.ai/inference/v1` | `DEEPINFRA_API_KEY`, `FIREWORKS_API_KEY` | `none` выключает |
 | `novita` | `api.novita.ai/openai/v1` | `NOVITA_API_KEY` | — |
-| `groq` | `api.groq.com/openai/v1` | `GROQ_API_KEY` | усилие только `default`; рассуждение назад не уходит (строгая схема) |
+| `groq` | `api.groq.com/openai/v1` | `GROQ_API_KEY` | GPT-OSS — `low`/`medium`/`high` (вживую 2026-11-30: `default` — 400), прочие — только `default`; рассуждение назад не уходит (строгая схема) |
 | `deepseek` | `api.deepseek.com/v1` | `DEEPSEEK_API_KEY` | `thinking` всегда; рассуждение обязательно назад |
 | `zai`, `zai-coding-plan` | `api.z.ai/api/paas/v4`, `…/api/coding/paas/v4` | `ZAI_API_KEY`, `ZAI_CODING_PLAN_API_KEY` | `thinking` с GLM-4.5, `reasoning_effort` у GLM-5.2 и 5.3 |
 | `alibaba`, `alibaba-coding-plan`, `alibaba-token-plan` | `dashscope-intl.aliyuncs.com/compatible-mode/v1` и др. | `DASHSCOPE_API_KEY`, `ALIBABA_CODING_PLAN_API_KEY`, `ALIBABA_TOKEN_PLAN_API_KEY` | `preserve_thinking` для Qwen 3.6+; адрес рабочего пространства `ws-*.<регион>.maas.aliyuncs.com` |
