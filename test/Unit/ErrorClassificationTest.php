@@ -110,4 +110,13 @@ final class ErrorClassificationTest extends AsyncTestCase
         self::assertFalse(ErrorClassifier::modelOutsidePlan('Your current plan supports only k3 up to 256K context.'));
         self::assertFalse(ErrorClassifier::modelOutsidePlan('Key disabled'));
     }
+
+    public function testTheErrorSaysWhenItsModelIsOutsideThePlan(): void
+    {
+        $text = 'Kimi Code (403): Your current subscription does not have access to kimi-for-coding-highspeed.';
+
+        self::assertTrue((new LlmException(ErrorKind::BadRequest, $text, 403))->modelOutsidePlan());
+        self::assertFalse((new LlmException(ErrorKind::BadRequest, $text, 400))->modelOutsidePlan(), 'a refusal of the plan is a 403');
+        self::assertFalse((new LlmException(ErrorKind::BadRequest, 'Your current plan supports only k3 up to 256K context.', 403))->modelOutsidePlan());
+    }
 }

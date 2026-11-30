@@ -34,4 +34,15 @@ final class LlmException extends \RuntimeException
     {
         return $this->kind->retryable();
     }
+
+    /**
+     * Whether a subscription refused because its plan does not include the model (Kimi Code: "Your current subscription
+     * does not have access to …"); a window outside the plan, which depends on the length of a request, is not that.
+     *
+     * spec: packages/llm/BRIEF.md#moonshot-и-kimi-code
+     */
+    public function modelOutsidePlan(): bool
+    {
+        return $this->status === 403 && OpenRouter\ErrorClassifier::modelOutsidePlan($this->getMessage());
+    }
 }
