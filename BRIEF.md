@@ -260,6 +260,9 @@ GMI и Alibaba: поток, вызов инструмента со вложен�
 себя. Усилие — только моделям из списка Hermes (`grok-3-mini`, `grok-4.20-multi-agent`, `grok-4.3`, `grok-4.5`,
 `grok-4.6`): у 4.6 до `xhigh`, у прочих до `high`; `none` не шлётся. Ключ кеша беседы — в теле
 (`prompt_cache_key`), где его читает xAI; заголовок `x-grok-conv-id` не шлётся: заголовка на запрос в транспорте нет.
+`ResponsesClient::grok()` — тот же API по подписке SuperGrok: вместо ключа — токен входа, который берётся у
+замыкания при каждом запросе. 403 с кодом лимита расходов команды (`personal-team-blocked:spending-limit`) —
+`insufficient_credits`, как у Hermes.
 
 ## MiniMax и Tencent TokenPlan
 

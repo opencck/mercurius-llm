@@ -120,4 +120,24 @@ final class VendorClientsTest extends AsyncTestCase
         $this->expectException(\InvalidArgumentException::class);
         AnthropicClient::compatible($http->client(), 'k', '1', 'MiniMax', AnthropicClient::MINIMAX_URLS, 'https://example.com/anthropic/v1', true);
     }
+
+    public function testTheSubscriptionOfGrokAsksTheTokenAtEachRequestAndItsSpendingLimitIsBilling(): void
+    {
+        $http = (new FakeHttp())->respond(200, self::RESPONSE)->respond(403, '{"code":"personal-team-blocked:spending-limit","error":"Your team has reached its spending limit"}');
+        $tokens = ['t-1', 't-2'];
+        $client = ResponsesClient::grok($http->client(), static function () use (&$tokens): string {
+            return (string) \array_shift($tokens);
+        }, '1.0');
+        $client->complete(new ChatRequest('grok-4.6', [Message::user('Hi')]));
+        self::assertSame('Bearer t-1', $http->requests[0]->getHeader('authorization'));
+        self::assertSame('Mercurius/1.0', $http->requests[0]->getHeader('user-agent'));
+        try {
+            $client->complete(new ChatRequest('grok-4.6', [Message::user('Hi')]));
+            self::fail('no error');
+        } catch (LlmException $e) {
+            self::assertSame('Bearer t-2', $http->requests[1]->getHeader('authorization'), 'a refreshed token goes at once');
+            self::assertSame(\Mercurius\Llm\ErrorKind::InsufficientCredits, $e->kind, 'the spending limit is billing, the sign-in is fine');
+            self::assertStringStartsWith('SuperGrok', $e->getMessage());
+        }
+    }
 }

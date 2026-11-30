@@ -150,6 +150,9 @@ final class ErrorClassifier
             $status === 402 => ErrorKind::InsufficientCredits,
             $status === 403 => match (true) {
                 $byMessage === ErrorKind::ContentFilter => ErrorKind::ContentFilter,
+                // ref: references/hermes-agent/agent/error_classifier.py@e96221fa:L152, L1237-L1239 — the spending limit
+                //      of a SuperGrok team is billing, not a refused credential
+                \str_contains(\strtolower($message), 'spending-limit') || \str_contains(\strtolower($message), 'spending limit') => ErrorKind::InsufficientCredits,
                 // a model or a window outside the plan: the request of this model, not the key, is wrong
                 self::outsidePlan($message) => ErrorKind::BadRequest,
                 default => ErrorKind::Auth,

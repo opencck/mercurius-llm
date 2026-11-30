@@ -36,6 +36,7 @@ final class ResponsesClient implements LlmClient
      * @param string $name The provider the errors are worded with.
      * @param array<non-empty-string, string> $headers Headers of every request: the name of the agent.
      * @param bool $xai The Responses API of xAI: its own vocabulary of efforts.
+     * @param (\Closure(?Cancellation): string)|null $bearer A token that changes (a sign-in) instead of the key.
      */
     public function __construct(
         HttpClient $http,
@@ -51,12 +52,29 @@ final class ResponsesClient implements LlmClient
         private readonly string $name = 'OpenAI',
         array $headers = [],
         private readonly bool $xai = false,
+        ?\Closure $bearer = null,
     ) {
-        if ($apiKey === '') {
+        if ($apiKey === '' && $bearer === null) {
             throw new \InvalidArgumentException($name . ' API key must not be empty');
         }
         $named = $headers !== [];
-        $this->transport = new HttpTransport($http, $apiKey, $baseUrl, $named ? ClientIdentity::PROJECT_NAME : null, $named ? ClientIdentity::PROJECT_URL : null, $connectTimeout, $inactivityTimeout, $transferTimeout, $maxResponseBytes, $headers);
+        $this->transport = new HttpTransport($http, $apiKey === '' ? null : $apiKey, $baseUrl, $named ? ClientIdentity::PROJECT_NAME : null, $named ? ClientIdentity::PROJECT_URL : null, $connectTimeout, $inactivityTimeout, $transferTimeout, $maxResponseBytes, $headers, $bearer);
+    }
+
+    /**
+     * Grok by the owner's SuperGrok subscription: the same API of xAI, with the access token of the sign-in instead of a
+     * key; the token is asked at each request, so a refreshed one goes at once.
+     *
+     * spec: packages/llm/BRIEF.md#xai
+     *
+     * ref: references/hermes-agent/hermes_cli/providers.py@e96221fa:L36-L37 (xai-oauth) — `codex_responses` at api.x.ai
+     *      with the bearer token of the sign-in
+     *
+     * @param \Closure(?Cancellation): string $token
+     */
+    public static function grok(HttpClient $http, \Closure $token, string $version): self
+    {
+        return new self($http, '', self::XAI_URL, name: 'SuperGrok', headers: ClientIdentity::headers($version), xai: true, bearer: $token);
     }
 
     /**
