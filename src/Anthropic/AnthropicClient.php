@@ -62,6 +62,7 @@ final class AnthropicClient implements LlmClient
      * @param bool $eagerToolInput Ask for the arguments of tool calls as the model writes them; off for an endpoint
      *                             that refuses the field.
      * @param array<non-empty-string, string> $headers Headers of every request: the name of the agent.
+     * @param (\Closure(?Cancellation): string)|null $token A token that changes (a sign-in) instead of the key.
      */
     public function __construct(
         HttpClient $http,
@@ -79,14 +80,16 @@ final class AnthropicClient implements LlmClient
         /** The key goes as `Authorization: Bearer`, not `x-api-key` (MiniMax). */
         bool $bearer = false,
         array $headers = [],
+        ?\Closure $token = null,
     ) {
-        if ($apiKey === '') {
+        if ($apiKey === '' && $token === null) {
             throw new \InvalidArgumentException($name . ' API key must not be empty');
         }
         $named = $headers !== [];
+        $bearer = $bearer || $token !== null;
         $this->transport = new HttpTransport(
             $http,
-            $bearer ? $apiKey : null,
+            $bearer && $apiKey !== '' ? $apiKey : null,
             $baseUrl,
             $named ? ClientIdentity::PROJECT_NAME : null,
             $named ? ClientIdentity::PROJECT_URL : null,
@@ -95,7 +98,27 @@ final class AnthropicClient implements LlmClient
             $transferTimeout,
             $maxResponseBytes,
             [...($bearer ? [] : ['x-api-key' => $apiKey]), 'anthropic-version' => self::API_VERSION, ...$headers],
+            $token,
         );
+    }
+
+    /**
+     * MiniMax by the owner's Coding Plan: the same Messages API with the token of the sign-in, asked at each request.
+     *
+     * spec: packages/llm/BRIEF.md#minimax-и-tencent-tokenplan
+     *
+     * ref: references/hermes-agent/hermes_cli/auth_constants.py@e96221fa:L81-L82 (MINIMAX_OAUTH_*_INFERENCE) — the same
+     *      address as the key
+     *
+     * @param \Closure(?Cancellation): string $token
+     */
+    public static function minimaxPlan(HttpClient $http, \Closure $token, string $version, string $baseUrl = self::MINIMAX_URLS[0]): self
+    {
+        if (!\in_array(\rtrim($baseUrl, '/'), self::MINIMAX_URLS, true)) {
+            throw new \InvalidArgumentException('Unknown address of MiniMax: ' . \implode(' or ', self::MINIMAX_URLS) . ' expected');
+        }
+
+        return new self($http, '', \rtrim($baseUrl, '/'), name: 'MiniMax Coding Plan', eagerToolInput: false, headers: ClientIdentity::headers($version), token: $token);
     }
 
     /**

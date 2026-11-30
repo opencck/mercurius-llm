@@ -121,6 +121,18 @@ final class VendorClientsTest extends AsyncTestCase
         AnthropicClient::compatible($http->client(), 'k', '1', 'MiniMax', AnthropicClient::MINIMAX_URLS, 'https://example.com/anthropic/v1', true);
     }
 
+    public function testTheCodingPlanOfMiniMaxSendsTheTokenOfItsSignInOnly(): void
+    {
+        $http = (new FakeHttp())->respond(200, self::MESSAGE);
+        AnthropicClient::minimaxPlan($http->client(), static fn (): string => 'plan-token', '2.0')
+            ->complete(new ChatRequest('MiniMax-M3', [Message::user('Hi')], maxTokens: 50));
+        $sent = $http->requests[0];
+        self::assertSame('https://api.minimax.io/anthropic/v1/messages', (string) $sent->getUri());
+        self::assertSame('Bearer plan-token', $sent->getHeader('authorization'));
+        self::assertNull($sent->getHeader('x-api-key'));
+        self::assertSame('Mercurius/2.0', $sent->getHeader('user-agent'));
+    }
+
     public function testTheSubscriptionOfGrokAsksTheTokenAtEachRequestAndItsSpendingLimitIsBilling(): void
     {
         $http = (new FakeHttp())->respond(200, self::RESPONSE)->respond(403, '{"code":"personal-team-blocked:spending-limit","error":"Your team has reached its spending limit"}');

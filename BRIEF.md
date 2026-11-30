@@ -272,6 +272,8 @@ GMI и Alibaba: поток, вызов инструмента со вложен�
   `Authorization: Bearer` (не `x-api-key`), аргументы инструментов потоком не запрашиваются (MiniMax отвечает
   ошибкой на такой запрос с инструментами). Подписанные блоки мышления MiniMax в историю не возвращаются — как у
   Claude; примет ли MiniMax историю без них, покажет проверка ключом. Список моделей — статический (Hermes).
+- **MiniMax Coding Plan** (`minimaxPlan()`): тот же адрес MiniMax, вместо ключа — токен входа, который берётся у
+  замыкания при каждом запросе.
 - **Tencent TokenPlan** (`tencent-tokenplan`): `https://api.lkeap.cloud.tencent.com/plan/anthropic/v1`, ключ в
   `x-api-key`; статический список.
 
