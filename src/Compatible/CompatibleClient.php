@@ -29,6 +29,7 @@ final class CompatibleClient implements LlmClient
     /**
      * @param string $version of the agent, for the user agent
      * @param ?string $baseUrl one of the addresses of the preset; null — its default
+     * @param array<non-empty-string, string> $headers headers of the provider besides the name of the agent (the editor of Copilot)
      * @throws \InvalidArgumentException an empty key or an address the preset does not know
      */
     public function __construct(
@@ -42,9 +43,10 @@ final class CompatibleClient implements LlmClient
         float $inactivityTimeout = 300.0,
         float $transferTimeout = 900.0,
         int $maxResponseBytes = 32 * 1024 * 1024,
+        array $headers = [],
     ) {
         $this->completions = new ChatCompletions(
-            self::transport($http, $preset, $apiKey, $version, $baseUrl, $connectTimeout, $inactivityTimeout, $transferTimeout, $maxResponseBytes),
+            self::transport($http, $preset, $apiKey, $version, $baseUrl, $connectTimeout, $inactivityTimeout, $transferTimeout, $maxResponseBytes, $headers),
             Dialect::Compatible,
             Providers::label($preset->name) ?? $preset->name,
             wire: $preset->wire,
@@ -54,6 +56,7 @@ final class CompatibleClient implements LlmClient
     /**
      * The transport of a preset: its address, the key and the name of the agent.
      *
+     * @param array<non-empty-string, string> $headers
      * @internal
      */
     public static function transport(
@@ -67,12 +70,13 @@ final class CompatibleClient implements LlmClient
         float $inactivityTimeout = 300.0,
         float $transferTimeout = 900.0,
         int $maxResponseBytes = 32 * 1024 * 1024,
+        array $headers = [],
     ): HttpTransport {
         if (\trim($apiKey) === '') {
             throw new \InvalidArgumentException($preset->name . ': the API key must not be empty');
         }
 
-        return new HttpTransport($http, \trim($apiKey), $preset->address($baseUrl), ClientIdentity::PROJECT_NAME, ClientIdentity::PROJECT_URL, $connectTimeout, $inactivityTimeout, $transferTimeout, $maxResponseBytes, ClientIdentity::headers($version));
+        return new HttpTransport($http, \trim($apiKey), $preset->address($baseUrl), ClientIdentity::PROJECT_NAME, ClientIdentity::PROJECT_URL, $connectTimeout, $inactivityTimeout, $transferTimeout, $maxResponseBytes, [...$headers, ...ClientIdentity::headers($version)]);
     }
 
     #[\Override]
