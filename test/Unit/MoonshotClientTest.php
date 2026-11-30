@@ -209,9 +209,11 @@ final class MoonshotClientTest extends AsyncTestCase
 
     public function testAUsedUpWindowOfTheSubscriptionReopensWhenTheQuotaSays(): void
     {
+        // the window reopens in an hour from now: a reset in the past is not taken
+        $reset = (\intdiv(\time(), 60) + 60) * 60;
         $http = (new FakeHttp())
             ->respond(429, '{"error":{"message":"You\'ve reached your 5-hour usage limit. Your quota will reset when the current 5-hour window ends.","type":"rate_limit_reached_error"}}', ['x-trace-id' => 'tr-9'])
-            ->respond(200, '{"usages":{"limit_5h":{"used_ratio":1.0,"reset_time":"2026-11-28T15:00:00Z"},"limit_month_total":{"used_ratio":0.4,"reset_time":"2026-12-01T00:00:00Z"}}}');
+            ->respond(200, '{"usages":{"limit_5h":{"used_ratio":1.0,"reset_time":"' . \gmdate('Y-m-d\TH:i:s\Z', $reset) . '"},"limit_month_total":{"used_ratio":0.4,"reset_time":"' . \gmdate('Y-m-d\TH:i:s\Z', $reset + 86400) . '"}}}');
         $client = MoonshotClient::kimiCode($http->client(), 'sk-kimi', 'dev');
 
         try {
@@ -219,7 +221,7 @@ final class MoonshotClientTest extends AsyncTestCase
             self::fail('no exception');
         } catch (LlmException $e) {
             self::assertSame(ErrorKind::RateLimited, $e->kind);
-            self::assertSame(\strtotime('2026-11-28T15:00:00Z'), $e->resetsAt);
+            self::assertSame($reset, $e->resetsAt);
             self::assertSame('tr-9', $e->requestId);
             self::assertStringStartsWith('Kimi Code', $e->getMessage());
         }
