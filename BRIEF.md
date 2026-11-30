@@ -2,7 +2,9 @@
 
 Единый асинхронный интерфейс вызова больших языковых моделей на AMPHP v3: сообщения, инструменты, потоковый ответ,
 учёт токенов и стоимости, классифицированные ошибки и повторы. Адаптеры: OpenRouter, OpenAI (Chat Completions и
-Responses API), Anthropic Messages API, Claude в Amazon Bedrock, Gemini API и Gemini в Google Cloud (Vertex); каталоги моделей этих провайдеров; генерация картинок
+Responses API), Anthropic Messages API, Claude в Amazon Bedrock, Gemini API и Gemini в Google Cloud (Vertex), Kimi,
+совместимые с Chat Completions провайдеры по профилям Hermes (DeepSeek, Z.AI, Alibaba, Groq и др.), xAI, MiniMax;
+таблица имён провайдеров и способов оплаты; каталоги моделей этих провайдеров; генерация картинок
 через OpenRouter. Пакет — часть Меркурия (`opencck/mercurius`), подключается сабмодулем в `packages/llm/` и не зависит
 от приложения: годится любому PHP-приложению на цикле событий Revolt.
 
@@ -20,10 +22,10 @@ Responses API), Anthropic Messages API, Claude в Amazon Bedrock, Gemini API и 
 
 - выбор сети: пакет принимает любой `Amp\Http\Client\HttpClient`, а VLESS или прокси подставляет приложение
   (пакет `connectors`);
-- ссылки моделей с приставкой провайдера (`openrouter:`, `openai:`, `codex:`, `anthropic:`, `bedrock:`, `gemini:`, `vertex:`), профили
+- ссылки моделей с приставкой провайдера (`openrouter:`, `openai:`, `anthropic:`, `gemini:` и т. д.), профили
   провайдеров, роли моделей, выбор по профилю задачи, каскад, бюджет запуска;
 - запись расхода (`llm_calls`), хранение каталога (`model_catalog`), трассы;
-- провайдер `chatgpt:` (подписка ChatGPT): `CodexClient`, `CodexCatalog`, `CodexAccount` лежат в
+- провайдер `codex:` (подписка ChatGPT): `CodexClient`, `CodexCatalog`, `CodexAccount` лежат в
   `src/Infrastructure/Llm/ChatGpt/` приложения, потому что им нужны хранилище секретов и вход владельца.
 
 ## Устройство
@@ -54,6 +56,10 @@ Responses API), Anthropic Messages API, Claude в Amazon Bedrock, Gemini API и 
 | `Gemini/VertexAccount` | Сервисный аккаунт: JWT RS256, обмен на часовой токен, кеш, один обмен на всех ожидающих |
 | `Gemini/GeminiModel`, `ToolSchema` | Правила семейств Gemini (мышление, `temperature`, предел ответа, заглушка подписи) и очистка схем инструментов (`@internal`) |
 | `ModelCatalog/OpenRouterCatalog`, `ModelInfo` | `GET /models` → `ModelInfo` (контекст, цены, модальности, параметры, индексы, `estimateCost()`); `toolReliable()` — модели с надёжным вызовом инструментов |
+| `Provider/Providers`, `Billing` | Таблица имён провайдеров, псевдонимы Hermes и models.dev, занятые слова, способ оплаты ([Имена провайдеров](#имена-провайдеров)) |
+| `ClientIdentity`, `Effort` | Как агент называет себя провайдеру; лестница усилий и `clamp()` по Hermes |
+| `Compatible/Preset`, `Wire`, `Presets`, `CompatibleClient` | Совместимые с Chat Completions провайдеры как данные и их клиент ([Совместимые провайдеры](#совместимые-провайдеры)) |
+| `ModelCatalog/CompatibleCatalog` | Модели совместимого провайдера: что даёт его список, остальное — по каталогу OpenRouter |
 | `ModelCatalog/OpenAICatalog`, `AnthropicCatalog`, `BedrockCatalog`, `GeminiCatalog`, `VertexCatalog` | Модели ключа провайдера, описанные записями открытого каталога OpenRouter; у Bedrock — модели Claude из каталога OpenRouter в написании Bedrock, у Vertex — текстовые модели Gemini оттуда же |
 
 ## Решения
@@ -165,6 +171,105 @@ Responses API), Anthropic Messages API, Claude в Amazon Bedrock, Gemini API и 
   `reasoning.type`, `supports_tool_use`), цены 0. `ModelCatalog\MoonshotCatalog` — модели платформы из `/models`
   (окно, медиа, мышление), цены и индексы — из записей `moonshotai/<id>` каталога OpenRouter; без записи — без цены.
 - **Цена.** API стоимость не сообщает: `Usage::$costUsd` — null.
+
+## Имена провайдеров
+
+`Provider/Providers` — одна таблица имён провайдеров моделей для всех, кто берёт пакет (решения владельца
+2026-11-30). Имя называет, кому и за что платят, а не протокол и не способ входа:
+
+- оплата за токен по ключу — имя поставщика, как у Hermes и models.dev: `deepseek`, `xai`, `zai`, `alibaba`, `minimax`;
+- подписка или план — имя товара: `codex` (подписка ChatGPT; `openai` — ключ OpenAI API), `claude`, `kimi`, `grok`,
+  `qwen`, `copilot`; план поставщика — `<поставщик>-coding-plan`, как в models.dev;
+- регион — не провайдер: имён с `-cn` нет, адрес выбирается настройкой; региональные имена Hermes (`minimax-cn`,
+  `kimi-coding-cn`) названы в `regional()`;
+- имена Hermes и models.dev — псевдонимы (`canonical()`: `chatgpt` → `codex`, `xai-oauth` → `grok`, `ai-gateway` →
+  `vercel`), регистр и подчёркивание вместо дефиса не важны. Псевдонима нет, где слово у нас значит другое: `grok`
+  и `qwen` у Hermes — ключ API, здесь — подписки;
+- служебные слова других агентов (`custom`, `local`, `auto`, `main`, `moa`) заняты и провайдерами не становятся;
+  `takenWords()` — всё занятое, чтобы свой адрес владельца или MCP не взяли чужое имя.
+
+`Billing` — способ оплаты у каждого имени: `metered` (каждый вызов стоит денег), `subscription` (вызов 0 $, но окна и
+квоты), `local` (своё железо), `owner` (как скажет владелец: свой адрес, MCP; вне таблицы — оно).
+
+## Идентификатор клиента
+
+`ClientIdentity` — как агент называет себя провайдеру: `User-Agent: Mercurius/<версия>` (версия — только буквы,
+цифры и `._+-`, иначе `dev`), `HTTP-Referer: https://mercurius.opencck.org`, `X-Title: Mercurius`. Правило
+владельца (2026-11-30): где Hermes называет себя, называем себя мы; где Hermes берёт идентификатор другого клиента —
+берётся тот же (это касается входов OAuth). Настройкой заголовки не меняются.
+
+## Совместимые провайдеры
+
+Провайдеры, говорящие на Chat Completions OpenAI, — данными: `Compatible/Preset` (имя, переменная ключа, известные
+адреса и переменная выбора адреса, образец хоста, путь списка моделей или статический список, автор для каталога
+OpenRouter) и `Compatible/Wire` (отличия тела). `Compatible/Presets` — набор по профилям Hermes; `CompatibleClient`
+— клиент на общем `ChatCompletions` с `Dialect::Compatible`. Проверено на подставных ответах; вживую — ключами Groq,
+GMI и Alibaba (список моделей, короткий вызов).
+
+| Провайдер | Адрес по умолчанию | Ключ | Что своё |
+|---|---|---|---|
+| `vercel` | `ai-gateway.vercel.sh/v1` | `AI_GATEWAY_API_KEY` | `reasoning: {effort}`, без усилия — `medium` |
+| `kilocode` | `api.kilo.ai/api/gateway` | `KILOCODE_API_KEY` | `reasoning: {effort}` |
+| `nvidia` | `integrate.api.nvidia.com/v1` | `NVIDIA_API_KEY` | — |
+| `gmi` | `api.gmi-serving.com/v1` | `GMI_API_KEY` | список с окнами и ценами |
+| `upstage` | `api.upstage.ai/v1` | `UPSTAGE_API_KEY` | без усилия — `medium`, Solar Mini — без |
+| `arcee` | `api.arcee.ai/api/v1` | `ARCEEAI_API_KEY` | — |
+| `xiaomi` | `api.xiaomimimo.com/v1` | `XIAOMI_API_KEY` | список отказывает верному ключу — статический; рассуждение обязательно назад |
+| `nebius` | `api.tokenfactory.nebius.com/v1` | `NEBIUS_API_KEY` | список `?verbose=true`; усилие только семействам с рассуждением |
+| `huggingface` | `router.huggingface.co/v1` | `HF_TOKEN` | — |
+| `ollama-cloud` | `ollama.com/v1` | `OLLAMA_API_KEY` | `none` выключает, `xhigh` → `max` |
+| `tencent-tokenhub` | `tokenhub.tencentmaas.com/v1` | `TOKENHUB_API_KEY` | без усилия — `high`; статический список |
+| `deepinfra`, `fireworks` | `api.deepinfra.com/v1/openai`, `api.fireworks.ai/inference/v1` | `DEEPINFRA_API_KEY`, `FIREWORKS_API_KEY` | `none` выключает |
+| `novita` | `api.novita.ai/openai/v1` | `NOVITA_API_KEY` | — |
+| `groq` | `api.groq.com/openai/v1` | `GROQ_API_KEY` | усилие только `default`; рассуждение назад не уходит (строгая схема) |
+| `deepseek` | `api.deepseek.com/v1` | `DEEPSEEK_API_KEY` | `thinking` всегда; рассуждение обязательно назад |
+| `zai`, `zai-coding-plan` | `api.z.ai/api/paas/v4`, `…/api/coding/paas/v4` | `ZAI_API_KEY`, `ZAI_CODING_PLAN_API_KEY` | `thinking` с GLM-4.5, `reasoning_effort` у GLM-5.2 и 5.3 |
+| `alibaba`, `alibaba-coding-plan`, `alibaba-token-plan` | `dashscope-intl.aliyuncs.com/compatible-mode/v1` и др. | `DASHSCOPE_API_KEY`, `ALIBABA_CODING_PLAN_API_KEY`, `ALIBABA_TOKEN_PLAN_API_KEY` | `preserve_thinking` для Qwen 3.6+; адрес рабочего пространства `ws-*.<регион>.maas.aliyuncs.com` |
+| `stepfun-plan` | `api.stepfun.ai/step_plan/v1` | `STEPFUN_API_KEY` | — |
+
+- **Адрес.** Только из списка пресета или, у Alibaba, по образцу хоста рабочего пространства (`https`, без
+  пользователя, порта, запроса); иначе отказ: ключ ушёл бы туда. Адрес по умолчанию — первый.
+- **Усилие.** `Effort::clamp()` — по `clamp_effort` Hermes: уровень поставщика как есть, иначе ближайший слабее,
+  иначе самый слабый; `none` не становится целью включённого запроса. Провайдер без известной формы усилия его не
+  получает.
+- **Рассуждение назад** (`Wire::$carrier`): `none` — не уходит; `content` — `reasoning_content`, когда есть;
+  `padded` — ход с вызовами без рассуждения получает пробел (DeepSeek, Xiaomi), как у Kimi.
+- **Потолок ответа.** `max_tokens`; у моделей, где рассуждение входит в потолок (DeepSeek, Alibaba — проверено
+  вживую 2026-11-30: при потолке 20 весь ответ ушёл в рассуждение), он поднимается до 16 000, если не выключено
+  рассуждение.
+- **Цена.** API стоимость не сообщает: `Usage::$costUsd` — null.
+
+### Каталог совместимого провайдера
+
+`ModelCatalog/CompatibleCatalog` — модели списка (`GET /models` или статический список пресета). Что даёт список —
+окно (`context_length`, `context_window`), потолок ответа, цены за токен (`pricing.prompt`, `completion`, чтение и
+запись кеша), модальности — берётся из него (так у Groq и GMI); остальное — из открытого каталога OpenRouter: по
+идентификатору, по автору с переименованием (`zai-org` → `z-ai`), по автору пресета для голого идентификатора,
+по единственной записи с тем же именем после автора (так `kimi-k3.1-pro` у Alibaba находит `moonshotai/…`).
+
+- Модель, что отвечает не текстом (речь, распознавание, картинки, realtime), не входит в каталог: по
+  `output_modalities` или, если их нет, по имени.
+- Неактивная (`active: false`) или неготовая (`is_ready: false`) модель не входит.
+- Неизвестная ни списку, ни OpenRouter модель остаётся с осторожными признаками: текст, инструменты, окно 32 768,
+  цены нет.
+
+## xAI
+
+`ResponsesClient::xai()` — Grok по ключу на `https://api.x.ai/v1` (Responses API, как у Hermes). Агент называет
+себя. Усилие — только моделям из списка Hermes (`grok-3-mini`, `grok-4.20-multi-agent`, `grok-4.3`, `grok-4.5`,
+`grok-4.6`): у 4.6 до `xhigh`, у прочих до `high`; `none` не шлётся. Ключ кеша беседы — в теле
+(`prompt_cache_key`), где его читает xAI; заголовок `x-grok-conv-id` не шлётся: заголовка на запрос в транспорте нет.
+
+## MiniMax и Tencent TokenPlan
+
+`AnthropicClient::compatible()` — чужие модели за Messages API, с известным списком адресов и именем агента:
+
+- **MiniMax** (`minimax`): `https://api.minimax.io/anthropic/v1` или `https://api.minimaxi.com/anthropic/v1`, ключ —
+  `Authorization: Bearer` (не `x-api-key`), аргументы инструментов потоком не запрашиваются (MiniMax отвечает
+  ошибкой на такой запрос с инструментами). Подписанные блоки мышления MiniMax в историю не возвращаются — как у
+  Claude; примет ли MiniMax историю без них, покажет проверка ключом. Список моделей — статический (Hermes).
+- **Tencent TokenPlan** (`tencent-tokenplan`): `https://api.lkeap.cloud.tencent.com/plan/anthropic/v1`, ключ в
+  `x-api-key`; статический список.
 
 ## Antigravity
 

@@ -1,0 +1,92 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Mercurius\Llm\Compatible;
+
+use Amp\Cancellation;
+use Amp\Http\Client\HttpClient;
+use Mercurius\Llm\ChatRequest;
+use Mercurius\Llm\ChatResponse;
+use Mercurius\Llm\ClientIdentity;
+use Mercurius\Llm\LlmClient;
+use Mercurius\Llm\OpenRouter\ChatCompletions;
+use Mercurius\Llm\OpenRouter\Dialect;
+use Mercurius\Llm\OpenRouter\HttpTransport;
+use Mercurius\Llm\Provider\Providers;
+use Mercurius\Llm\StreamEvent;
+
+/**
+ * A provider of {@see Presets}: OpenAI-compatible Chat Completions at its address, with the body of its wire. The
+ * agent names itself ({@see ClientIdentity}); the API reports no cost, so the caller estimates it from the catalog.
+ *
+ * spec: packages/llm/BRIEF.md#совместимые-провайдеры
+ */
+final class CompatibleClient implements LlmClient
+{
+    private readonly ChatCompletions $completions;
+
+    /**
+     * @param string $version of the agent, for the user agent
+     * @param ?string $baseUrl one of the addresses of the preset; null — its default
+     * @throws \InvalidArgumentException an empty key or an address the preset does not know
+     */
+    public function __construct(
+        HttpClient $http,
+        Preset $preset,
+        #[\SensitiveParameter]
+        string $apiKey,
+        string $version,
+        ?string $baseUrl = null,
+        float $connectTimeout = 10.0,
+        float $inactivityTimeout = 300.0,
+        float $transferTimeout = 900.0,
+        int $maxResponseBytes = 32 * 1024 * 1024,
+    ) {
+        $this->completions = new ChatCompletions(
+            self::transport($http, $preset, $apiKey, $version, $baseUrl, $connectTimeout, $inactivityTimeout, $transferTimeout, $maxResponseBytes),
+            Dialect::Compatible,
+            Providers::label($preset->name) ?? $preset->name,
+            wire: $preset->wire,
+        );
+    }
+
+    /**
+     * The transport of a preset: its address, the key and the name of the agent.
+     *
+     * @internal
+     */
+    public static function transport(
+        HttpClient $http,
+        Preset $preset,
+        #[\SensitiveParameter]
+        string $apiKey,
+        string $version,
+        ?string $baseUrl = null,
+        float $connectTimeout = 10.0,
+        float $inactivityTimeout = 300.0,
+        float $transferTimeout = 900.0,
+        int $maxResponseBytes = 32 * 1024 * 1024,
+    ): HttpTransport {
+        if (\trim($apiKey) === '') {
+            throw new \InvalidArgumentException($preset->name . ': the API key must not be empty');
+        }
+
+        return new HttpTransport($http, \trim($apiKey), $preset->address($baseUrl), ClientIdentity::PROJECT_NAME, ClientIdentity::PROJECT_URL, $connectTimeout, $inactivityTimeout, $transferTimeout, $maxResponseBytes, ClientIdentity::headers($version));
+    }
+
+    #[\Override]
+    public function complete(ChatRequest $request, ?Cancellation $cancellation = null): ChatResponse
+    {
+        return $this->completions->complete($request, $cancellation);
+    }
+
+    /**
+     * @return \Generator<int, StreamEvent, mixed, void>
+     */
+    #[\Override]
+    public function stream(ChatRequest $request, ?Cancellation $cancellation = null): \Generator
+    {
+        yield from $this->completions->stream($request, $cancellation);
+    }
+}

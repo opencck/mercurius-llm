@@ -8,6 +8,7 @@ use Amp\Cancellation;
 use Amp\Http\Client\HttpClient;
 use Mercurius\Llm\ChatRequest;
 use Mercurius\Llm\ChatResponse;
+use Mercurius\Llm\ClientIdentity;
 use Mercurius\Llm\ErrorKind;
 use Mercurius\Llm\LlmClient;
 use Mercurius\Llm\LlmException;
@@ -31,6 +32,20 @@ final class AnthropicClient implements LlmClient
     public const DEFAULT_BASE_URL = 'https://api.anthropic.com/v1';
     public const API_VERSION = '2026-10-21';
 
+    /**
+     * ref: references/hermes-agent/agent/anthropic_endpoints.py@e96221fa:L15 (_MINIMAX_ANTHROPIC_PREFIXES)
+     * ref: references/hermes-agent/hermes_cli/models_catalog_static.py@e96221fa:L202 (_MINIMAX_MODELS)
+     */
+    public const MINIMAX_URLS = ['https://api.minimax.io/anthropic/v1', 'https://api.minimaxi.com/anthropic/v1'];
+    public const MINIMAX_MODELS = ['MiniMax-M3', 'MiniMax-M2.7', 'MiniMax-M2.5', 'MiniMax-M2.1', 'MiniMax-M2'];
+
+    /**
+     * ref: references/hermes-agent/hermes_cli/providers.py@e96221fa:L65-L67 (tencent-tokenplan) and
+     *      hermes_cli/models_catalog_static.py@e96221fa:L203 (_TENCENT_MODELS)
+     */
+    public const TOKENPLAN_URLS = ['https://api.lkeap.cloud.tencent.com/plan/anthropic/v1'];
+    public const TOKENPLAN_MODELS = ['hy4-preview', 'hy3', 'hy3-preview'];
+
     private readonly HttpTransport $transport;
 
     /**
@@ -46,6 +61,7 @@ final class AnthropicClient implements LlmClient
      *                     gateway that speaks the Messages API.
      * @param bool $eagerToolInput Ask for the arguments of tool calls as the model writes them; off for an endpoint
      *                             that refuses the field.
+     * @param array<non-empty-string, string> $headers Headers of every request: the name of the agent.
      */
     public function __construct(
         HttpClient $http,
@@ -60,22 +76,57 @@ final class AnthropicClient implements LlmClient
         private readonly float $eventTimeout = 120.0,
         private readonly string $name = 'Anthropic',
         private readonly bool $eagerToolInput = true,
+        /** The key goes as `Authorization: Bearer`, not `x-api-key` (MiniMax). */
+        bool $bearer = false,
+        array $headers = [],
     ) {
         if ($apiKey === '') {
-            throw new \InvalidArgumentException('Anthropic API key must not be empty');
+            throw new \InvalidArgumentException($name . ' API key must not be empty');
         }
+        $named = $headers !== [];
         $this->transport = new HttpTransport(
             $http,
-            null,
+            $bearer ? $apiKey : null,
             $baseUrl,
-            null,
-            null,
+            $named ? ClientIdentity::PROJECT_NAME : null,
+            $named ? ClientIdentity::PROJECT_URL : null,
             $connectTimeout,
             $inactivityTimeout,
             $transferTimeout,
             $maxResponseBytes,
-            ['x-api-key' => $apiKey, 'anthropic-version' => self::API_VERSION],
+            [...($bearer ? [] : ['x-api-key' => $apiKey]), 'anthropic-version' => self::API_VERSION, ...$headers],
         );
+    }
+
+    /**
+     * A provider of other models behind the Messages API: MiniMax (`api.minimax.io/anthropic`, the key as a bearer
+     * token, no streamed tool arguments) and the TokenPlan of Tencent. The agent names itself.
+     *
+     * spec: packages/llm/BRIEF.md#minimax-и-tencent-tokenplan
+     *
+     * ref: references/hermes-agent/agent/anthropic_endpoints.py@e96221fa:L123-L132 (_requires_bearer_auth) — MiniMax
+     *      wants `Authorization: Bearer`
+     * ref: references/hermes-agent/agent/anthropic_adapter.py@e96221fa:L232-L234, L351-L363 — MiniMax fails a tool
+     *      request with streamed tool arguments
+     *
+     * @param list<non-empty-string> $known the addresses, the default first; another is refused, the key would go there
+     */
+    public static function compatible(
+        HttpClient $http,
+        #[\SensitiveParameter]
+        string $apiKey,
+        string $version,
+        string $name,
+        array $known,
+        ?string $baseUrl = null,
+        bool $bearer = false,
+    ): self {
+        $baseUrl = $baseUrl === null || \trim($baseUrl) === '' ? $known[0] : \rtrim(\trim($baseUrl), '/');
+        if (!\in_array($baseUrl, $known, true)) {
+            throw new \InvalidArgumentException(\sprintf('Unknown address of %s: %s expected', $name, \implode(' or ', $known)));
+        }
+
+        return new self($http, \trim($apiKey), $baseUrl, name: $name, eagerToolInput: false, bearer: $bearer, headers: ClientIdentity::headers($version));
     }
 
     /**

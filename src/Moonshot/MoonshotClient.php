@@ -8,6 +8,7 @@ use Amp\Cancellation;
 use Amp\Http\Client\HttpClient;
 use Mercurius\Llm\ChatRequest;
 use Mercurius\Llm\ChatResponse;
+use Mercurius\Llm\ClientIdentity;
 use Mercurius\Llm\LlmClient;
 use Mercurius\Llm\LlmException;
 use Mercurius\Llm\OpenRouter\ChatCompletions;
@@ -36,8 +37,8 @@ final class MoonshotClient implements LlmClient
 {
     public const PLATFORM_URLS = ['https://api.moonshot.ai/v1', 'https://api.moonshot.cn/v1'];
     public const KIMI_CODE_URLS = ['https://api.kimi.ai/coding/v1', 'https://api.kimi.com/coding/v1'];
-    public const PROJECT_URL = 'https://mercurius.opencck.org';
-    public const PROJECT_NAME = 'Mercurius';
+    public const PROJECT_URL = ClientIdentity::PROJECT_URL;
+    public const PROJECT_NAME = ClientIdentity::PROJECT_NAME;
 
     /** Seconds until a used-up window is asked again when the quota does not say. */
     private const UNKNOWN_REOPEN = 3600;
@@ -94,9 +95,7 @@ final class MoonshotClient implements LlmClient
      */
     public static function headers(string $version): array
     {
-        $version = \preg_match('/^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/', $version) === 1 ? $version : 'dev';
-
-        return ['user-agent' => self::PROJECT_NAME . '/' . $version];
+        return ClientIdentity::headers($version);
     }
 
     /**

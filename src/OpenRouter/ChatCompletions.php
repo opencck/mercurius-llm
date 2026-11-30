@@ -34,6 +34,8 @@ final class ChatCompletions
         private readonly string $provider,
         private readonly float $firstEventTimeout = 240.0,
         private readonly float $eventTimeout = 120.0,
+        /** How a compatible provider's body differs; only for {@see Dialect::Compatible}. */
+        private readonly ?\Mercurius\Llm\Compatible\Wire $wire = null,
     ) {}
 
     public function complete(ChatRequest $request, ?Cancellation $cancellation = null): ChatResponse
@@ -42,7 +44,7 @@ final class ChatCompletions
             $response = $this->transport->send(
                 'POST',
                 '/chat/completions',
-                PayloadMapper::toPayload($request, false, $this->dialect),
+                PayloadMapper::toPayload($request, false, $this->dialect, $this->wire),
                 'application/json',
                 $cancellation,
             );
@@ -62,7 +64,7 @@ final class ChatCompletions
             $response = $this->transport->send(
                 'POST',
                 '/chat/completions',
-                PayloadMapper::toPayload($request, true, $this->dialect),
+                PayloadMapper::toPayload($request, true, $this->dialect, $this->wire),
                 'text/event-stream',
                 $cancellation,
             );

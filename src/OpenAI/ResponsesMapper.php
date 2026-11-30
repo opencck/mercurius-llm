@@ -6,6 +6,7 @@ namespace Mercurius\Llm\OpenAI;
 
 use Mercurius\Llm\ChatRequest;
 use Mercurius\Llm\ChatResponse;
+use Mercurius\Llm\Effort;
 use Mercurius\Llm\ErrorKind;
 use Mercurius\Llm\FinishReason;
 use Mercurius\Llm\LlmException;
@@ -32,7 +33,7 @@ final class ResponsesMapper
      * @return array<string, mixed>
      * @throws LlmException When a message carries a video: the Responses API takes pictures only.
      */
-    public static function toPayload(ChatRequest $request, bool $stream): array
+    public static function toPayload(ChatRequest $request, bool $stream, bool $xai = false): array
     {
         $instructions = [];
         $input = [];
@@ -81,7 +82,12 @@ final class ResponsesMapper
         if ($request->maxTokens !== null) {
             $payload['max_output_tokens'] = $request->maxTokens;
         }
-        if ($request->reasoningEffort !== null) {
+        if ($xai) {
+            $effort = self::grokEffort($request->model, $request->reasoningEffort);
+            if ($effort !== null) {
+                $payload['reasoning'] = ['effort' => $effort];
+            }
+        } elseif ($request->reasoningEffort !== null) {
             // `max` is the effort scale of other providers; the Responses API stops at `xhigh`.
             $payload['reasoning'] = ['effort' => $request->reasoningEffort === 'max' ? 'xhigh' : $request->reasoningEffort];
         } elseif ($request->temperature !== null) {
@@ -93,6 +99,27 @@ final class ResponsesMapper
         }
 
         return [...$payload, ...$request->extra];
+    }
+
+    /**
+     * The effort of a Grok model: only the models that take one, clamped to their levels. xAI refuses an effort outside
+     * its list, and `none` is not a level there.
+     *
+     * ref: references/hermes-agent/agent/model_metadata.py@e96221fa:L377-L383 (grok_supports_reasoning_effort)
+     * ref: references/hermes-agent/agent/reasoning_effort.py@e96221fa:L47-L49 (XAI_GROK46_EFFORTS, XAI_LEGACY_EFFORTS)
+     */
+    public static function grokEffort(string $model, ?string $effort): ?string
+    {
+        $name = \strtolower(\basename($model));
+        $capable = false;
+        foreach (['grok-3-mini', 'grok-4.20-multi-agent', 'grok-4.3', 'grok-4.5', 'grok-4.6'] as $prefix) {
+            $capable = $capable || \str_starts_with($name, $prefix);
+        }
+        if (!$capable || $effort === null || $effort === 'none') {
+            return null;
+        }
+
+        return Effort::clamp($effort, \str_starts_with($name, 'grok-4.6') ? ['low', 'medium', 'high', 'xhigh'] : ['low', 'medium', 'high']);
     }
 
     /**

@@ -1,0 +1,314 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Mercurius\Llm\Test\Unit;
+
+use Amp\PHPUnit\AsyncTestCase;
+use Mercurius\Llm\ChatRequest;
+use Mercurius\Llm\Compatible\CompatibleClient;
+use Mercurius\Llm\Compatible\Presets;
+use Mercurius\Llm\Effort;
+use Mercurius\Llm\ErrorKind;
+use Mercurius\Llm\LlmException;
+use Mercurius\Llm\Message;
+use Mercurius\Llm\ModelCatalog\CompatibleCatalog;
+use Mercurius\Llm\ModelCatalog\ModelInfo;
+use Mercurius\Llm\Provider\Billing;
+use Mercurius\Llm\Provider\Providers;
+use Mercurius\Llm\Role;
+use Mercurius\Llm\Test\Support\FakeHttp;
+use Mercurius\Llm\ToolCall;
+
+final class CompatibleClientTest extends AsyncTestCase
+{
+    /** @return array<array-key, mixed> */
+    private static function arrayAt(mixed $data, string|int ...$path): array
+    {
+        foreach ($path as $key) {
+            self::assertIsArray($data);
+            self::assertArrayHasKey($key, $data);
+            /** @var mixed $data */
+            $data = $data[$key];
+        }
+        self::assertIsArray($data);
+
+        return $data;
+    }
+
+    private const OK_BODY = '{"id":"c1","model":"m","choices":[{"index":0,"finish_reason":"stop",'
+        . '"message":{"role":"assistant","content":"Hello","reasoning_content":"thought"}}],'
+        . '"usage":{"prompt_tokens":32,"completion_tokens":20,"prompt_tokens_details":{"cached_tokens":4},'
+        . '"completion_tokens_details":{"reasoning_tokens":12}}}';
+
+    private static function preset(string $name): \Mercurius\Llm\Compatible\Preset
+    {
+        $preset = Presets::of($name);
+        self::assertNotNull($preset, $name);
+
+        return $preset;
+    }
+
+    /**
+     * @param list<Message> $messages
+     * @return array<array-key, mixed>
+     */
+    private static function payload(string $preset, string $model, ?string $effort, array $messages = [], ?int $maxTokens = 1024, ?float $temperature = null): array
+    {
+        $http = (new FakeHttp())->respond(200, self::OK_BODY);
+        (new CompatibleClient($http->client(), self::preset($preset), 'k-1', '2.0.1'))
+            ->complete(new ChatRequest($model, $messages === [] ? [Message::user('Hi')] : $messages, maxTokens: $maxTokens, temperature: $temperature, reasoningEffort: $effort));
+
+        return $http->lastPayload();
+    }
+
+    public function testTheAgentNamesItselfAndTheKeyGoesToTheAddressOfThePreset(): void
+    {
+        $http = (new FakeHttp())->respond(200, self::OK_BODY);
+        $response = (new CompatibleClient($http->client(), self::preset('groq'), 'gsk-1', '2.0.1'))
+            ->complete(new ChatRequest('qwen/qwen3.8-27b', [Message::user('Hi')]));
+
+        $sent = $http->requests[0];
+        self::assertSame('https://api.groq.com/openai/v1/chat/completions', (string) $sent->getUri());
+        self::assertSame('Bearer gsk-1', $sent->getHeader('authorization'));
+        self::assertSame('Mercurius/2.0.1', $sent->getHeader('user-agent'));
+        self::assertSame('https://mercurius.opencck.org', $sent->getHeader('http-referer'));
+        self::assertSame('Mercurius', $sent->getHeader('x-title'));
+        self::assertSame('Hello', $response->text);
+        self::assertSame('thought', $response->reasoning);
+        self::assertSame(28, $response->usage->inputTokens);
+        self::assertSame(4, $response->usage->cacheReadTokens);
+        self::assertSame(12, $response->usage->reasoningTokens);
+        self::assertNull($response->usage->costUsd, 'the API reports no cost: the catalog estimates it');
+    }
+
+    public function testAnAddressOutsideThePresetIsRefused(): void
+    {
+        $alibaba = self::preset('alibaba');
+        self::assertSame('https://dashscope-intl.aliyuncs.com/compatible-mode/v1', $alibaba->address());
+        self::assertSame('https://ws-tpryc0rvixa9kj9v.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1', $alibaba->address('https://ws-tpryc0rvixa9kj9v.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1/'));
+        foreach ([
+            'http://ws-tpryc0rvixa9kj9v.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1',
+            'https://ws-tpryc0rvixa9kj9v.ap-southeast-1.maas.aliyuncs.com.evil.test/v1',
+            'https://user@ws-tpryc0rvixa9kj9v.ap-southeast-1.maas.aliyuncs.com/v1',
+            'https://ws-a.ap-southeast-1.maas.aliyuncs.com:8443/v1',
+            'https://example.com/v1',
+        ] as $address) {
+            $refused = false;
+            try {
+                $alibaba->address($address);
+            } catch (\InvalidArgumentException) {
+                $refused = true;
+            }
+            self::assertTrue($refused, 'accepted ' . $address);
+        }
+        $this->expectException(\InvalidArgumentException::class);
+        self::preset('groq')->address('https://api.groq.com.evil.test/openai/v1');
+    }
+
+    public function testAnEmptyKeyIsRefused(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        new CompatibleClient((new FakeHttp())->client(), self::preset('groq'), '  ', '1');
+    }
+
+    public function testGroqSendsTheDefaultEffortOnlyAndNoReasoningBack(): void
+    {
+        $history = [
+            Message::user('Hi'),
+            new Message(Role::Assistant, '', [new ToolCall('c1', 'f', '{}')], reasoning: 'why'),
+            Message::toolResult('c1', 'ok'),
+        ];
+        $body = self::payload('groq', 'openai/gpt-oss-120b', 'high', $history, temperature: 0.4);
+        self::assertSame('default', $body['reasoning_effort']);
+        self::assertSame(0.4, $body['temperature']);
+        self::assertSame(1024, $body['max_tokens']);
+        self::assertArrayNotHasKey('reasoning_content', self::arrayAt($body, 'messages', 1), 'the strict schema of Groq refuses it');
+        self::assertArrayNotHasKey('reasoning_effort', self::payload('groq', 'openai/gpt-oss-120b', 'none'));
+    }
+
+    public function testDeepSeekSetsThinkingEveryTimeAndWantsTheReasoningBack(): void
+    {
+        $history = [
+            Message::user('Hi'),
+            new Message(Role::Assistant, '', [new ToolCall('c1', 'f', '{}')]),
+            Message::toolResult('c1', 'ok'),
+        ];
+        $body = self::payload('deepseek', 'deepseek-v4-pro', 'xhigh', $history);
+        self::assertSame(['type' => 'enabled'], $body['thinking']);
+        self::assertSame('max', $body['reasoning_effort']);
+        self::assertSame(' ', self::arrayAt($body, 'messages', 1)['reasoning_content'], 'a turn of another provider gets a space');
+        self::assertSame(16_000, $body['max_tokens'], 'the thinking is billed against the ceiling');
+
+        self::assertSame(['type' => 'enabled'], self::payload('deepseek', 'deepseek-v4-flash', null)['thinking']);
+        $off = self::payload('deepseek', 'deepseek-v4-flash', 'none');
+        self::assertSame(['type' => 'disabled'], $off['thinking']);
+        self::assertSame(1024, $off['max_tokens']);
+        self::assertArrayNotHasKey('thinking', self::payload('deepseek', 'deepseek-v3.2', 'high'), 'V3 is left alone');
+    }
+
+    public function testZaiTranslatesTheEffortByTheFamily(): void
+    {
+        $glm53 = self::payload('zai', 'glm-5.3', 'medium');
+        self::assertSame(['type' => 'enabled', 'clear_thinking' => false], $glm53['thinking']);
+        self::assertSame('medium', $glm53['reasoning_effort']);
+
+        $glm52 = self::payload('zai', 'glm-5.2', 'low');
+        self::assertSame('high', $glm52['reasoning_effort'], 'GLM-5.2 has high and max: below the floor goes to the floor');
+
+        $off53 = self::payload('zai', 'glm-5.3-flash', 'none');
+        self::assertSame(['type' => 'enabled', 'clear_thinking' => false], $off53['thinking'], 'GLM-5.3 cannot stop thinking');
+        self::assertSame('low', $off53['reasoning_effort']);
+
+        $off47 = self::payload('zai', 'glm-4.7-flash', 'none');
+        self::assertSame(['type' => 'disabled'], $off47['thinking']);
+        self::assertArrayNotHasKey('reasoning_effort', $off47);
+        self::assertArrayNotHasKey('thinking', self::payload('zai', 'glm-4-plus', 'high'), 'before 4.5 there is no thinking');
+        self::assertArrayNotHasKey('thinking', self::payload('zai', 'glm-4.7', null), 'an unset effort leaves the default of the server');
+
+        $http = (new FakeHttp())->respond(200, self::OK_BODY);
+        (new CompatibleClient($http->client(), self::preset('zai-coding-plan'), 'k', '1'))->complete(new ChatRequest('glm-5.3', [Message::user('Hi')]));
+        self::assertSame('https://api.z.ai/api/coding/paas/v4/chat/completions', (string) $http->requests[0]->getUri());
+    }
+
+    public function testAlibabaAsksToKeepTheReasoningAndRaisesTheCeiling(): void
+    {
+        $qwen = self::payload('alibaba', 'qwen3.8-max-0902', 'high', maxTokens: 20);
+        self::assertTrue($qwen['preserve_thinking']);
+        self::assertSame(16_000, $qwen['max_tokens'], 'live: a ceiling of 20 went to the reasoning entirely');
+        self::assertFalse(self::payload('alibaba', 'glm-5.3-prime', null)['clear_thinking']);
+        $deepseek = self::payload('alibaba', 'deepseek-v4.1-flash', null);
+        self::assertArrayNotHasKey('preserve_thinking', $deepseek);
+        self::assertArrayNotHasKey('reasoning_effort', $deepseek);
+    }
+
+    public function testTheGenericWireClampsAndShapesTheEffort(): void
+    {
+        self::assertSame(['effort' => 'medium'], self::payload('vercel', 'openai/gpt-5.6-luna', null)['reasoning'], 'the gateway is asked for medium');
+        self::assertSame(['effort' => 'xhigh'], self::payload('kilocode', 'anthropic/claude-opus-5', 'xhigh')['reasoning']);
+        self::assertArrayNotHasKey('reasoning', self::payload('kilocode', 'x/y', null));
+        self::assertSame('max', self::payload('ollama-cloud', 'deepseek-v4', 'xhigh')['reasoning_effort']);
+        self::assertSame('none', self::payload('ollama-cloud', 'deepseek-v4', 'none')['reasoning_effort']);
+        self::assertSame('high', self::payload('tencent-tokenhub', 'hy4-preview', null)['reasoning_effort']);
+        self::assertSame('high', self::payload('tencent-tokenhub', 'hy4-preview', 'max')['reasoning_effort'], 'clamped down, never up');
+        self::assertSame('medium', self::payload('upstage', 'solar-pro3', null)['reasoning_effort']);
+        self::assertArrayNotHasKey('reasoning_effort', self::payload('upstage', 'solar-mini', 'high'));
+        self::assertSame('low', self::payload('nebius', 'Qwen/Qwen3.5-397B-A17B-fast', 'minimal')['reasoning_effort'] ?? 'low');
+        self::assertArrayNotHasKey('reasoning_effort', self::payload('nebius', 'meta-llama/Llama-3.3-70B-Instruct', 'high'));
+        self::assertArrayNotHasKey('reasoning_effort', self::payload('gmi', 'zai-org/GLM-5.3-Flash', 'high'), 'no effort without a known wire');
+    }
+
+    public function testXiaomiPadsTheReasoningOfATurnWithToolCalls(): void
+    {
+        $body = self::payload('xiaomi', 'mimo-v2.6-pro', null, [
+            Message::user('Hi'),
+            new Message(Role::Assistant, 'text', [new ToolCall('c1', 'f', '{}')], reasoning: 'mine'),
+            Message::toolResult('c1', 'ok'),
+            new Message(Role::Assistant, '', [new ToolCall('c2', 'f', '{}')]),
+            Message::toolResult('c2', 'ok'),
+        ]);
+        self::assertSame('mine', self::arrayAt($body, 'messages', 1)['reasoning_content']);
+        self::assertSame(' ', self::arrayAt($body, 'messages', 3)['reasoning_content']);
+    }
+
+    public function testAFailureNamesTheProvider(): void
+    {
+        $http = (new FakeHttp())->respond(401, '{"error":"Invalid API key"}');
+        try {
+            (new CompatibleClient($http->client(), self::preset('gmi'), 'bad', '1'))->complete(new ChatRequest('m', [Message::user('Hi')]));
+            self::fail('no error');
+        } catch (LlmException $e) {
+            self::assertSame(ErrorKind::Auth, $e->kind);
+            self::assertStringStartsWith('GMI Cloud', $e->getMessage());
+        }
+    }
+
+    public function testEffortClampsToTheNearestWeakerLevel(): void
+    {
+        self::assertSame('high', Effort::clamp('max', ['low', 'medium', 'high']));
+        self::assertSame('low', Effort::clamp('minimal', ['low', 'medium', 'high']), 'nothing weaker: the weakest');
+        self::assertSame('low', Effort::clamp('minimal', ['none', 'low', 'high']), 'never none for an enabled request');
+        self::assertSame('high', Effort::clamp('medium', ['low', 'high', 'max'], ['medium' => 'high']));
+        self::assertSame('medium', Effort::clamp('medium', []));
+        self::assertNull(Effort::clamp(null, ['low']));
+    }
+
+    public function testTheTableOfNamesTurnsAliasesIntoOursAndKnowsTheBilling(): void
+    {
+        self::assertSame('codex', Providers::canonical('chatgpt'));
+        self::assertSame('codex', Providers::canonical('openai-codex'));
+        self::assertSame('grok', Providers::canonical('xai_oauth'));
+        self::assertSame('qwen', Providers::canonical('Qwen-OAuth'));
+        self::assertSame('vercel', Providers::canonical('ai-gateway'));
+        self::assertSame('zai', Providers::canonical('glm'));
+        self::assertNull(Providers::canonical('my-box'));
+        self::assertSame('minimax', Providers::regional('minimax-cn'));
+        self::assertTrue(Providers::taken('custom'));
+        self::assertTrue(Providers::taken('kimi-coding-cn'));
+        self::assertFalse(Providers::taken('my-box'));
+        self::assertSame(Billing::Subscription, Providers::billing('codex'));
+        self::assertSame(Billing::Metered, Providers::billing('openai'));
+        self::assertSame(Billing::Local, Providers::billing('llamacpp'));
+        self::assertSame(Billing::Owner, Providers::billing('my-box'));
+        $words = Providers::takenWords();
+        self::assertSame(\count($words), \count(\array_unique($words)), 'no word means two providers');
+        foreach (Presets::all() as $name => $preset) {
+            self::assertSame($name, Providers::canonical($name), 'every preset is in the table: ' . $name);
+        }
+    }
+
+    public function testTheCatalogTakesWhatTheListGivesAndTheRestFromTheReference(): void
+    {
+        $reference = CompatibleCatalog::indexOf([
+            new ModelInfo('qwen/qwen4-max', 'Qwen: Qwen4 Max', 262_144, 0.000001, 0.000004, ['text', 'image'], ['text'], ['tools', 'reasoning']),
+            new ModelInfo('moonshotai/kimi-k3.1-pro', 'MoonshotAI: Kimi K3.1 Pro', 1_000_000, 0.000002, 0.000008, ['text'], ['text'], ['tools']),
+            new ModelInfo('z-ai/glm-5.3-flash', 'Z.ai: GLM 5.3 Flash', 200_000, 0.0000001, 0.0000004, ['text'], ['text'], ['tools']),
+            new ModelInfo('a/dup', 'A', 1000, 0.0, 0.0),
+            new ModelInfo('b/dup', 'B', 1000, 0.0, 0.0),
+        ]);
+        // Alibaba: ids only (the live list of 2026-11-30)
+        $alibaba = CompatibleCatalog::parse([
+            ['id' => 'qwen4-max', 'object' => 'model', 'owned_by' => 'system'],
+            ['id' => 'kimi-k3.1-pro'],
+            ['id' => 'qwen-audio-3.1-realtime-flash'],
+            ['id' => 'qwen-image-2.1-pro'],
+            ['id' => 'mystery-model'],
+            ['id' => 'dup'],
+        ], $reference);
+        self::assertSame(['qwen4-max', 'kimi-k3.1-pro', 'mystery-model', 'dup'], \array_map(static fn (ModelInfo $m): string => $m->id, $alibaba));
+        self::assertSame(262_144, $alibaba[0]->contextLength);
+        self::assertSame(0.000001, $alibaba[0]->inputPricePerToken);
+        self::assertSame(['text', 'image'], $alibaba[0]->inputModalities);
+        self::assertSame(1_000_000, $alibaba[1]->contextLength, 'the slug found the model of another author');
+        self::assertSame(CompatibleCatalog::UNKNOWN_WINDOW, $alibaba[2]->contextLength);
+        self::assertNull($alibaba[2]->inputPricePerToken, 'an unknown model has no price');
+        self::assertTrue($alibaba[2]->supportsTools(), 'and careful features');
+        self::assertNull($alibaba[3]->inputPricePerToken, 'two entries with the slug: none is taken');
+
+        // GMI and Groq: the list carries the window, prices and modalities
+        $gmi = CompatibleCatalog::parse([
+            ['id' => 'zai-org/GLM-5.3-Flash', 'name' => 'ZAI: GLM-5.3 Flash', 'context_length' => 1_048_576, 'is_ready' => true,
+                'pricing' => ['prompt' => '0.000000150', 'completion' => '0.000000500', 'input_cache_read' => '0.000000030'],
+                'input_modalities' => ['text'], 'output_modalities' => ['text']],
+            ['id' => 'not-ready', 'is_ready' => false],
+            ['id' => 'canopylabs/orpheus-v1-english', 'context_window' => 4000, 'output_modalities' => ['speech'], 'active' => true],
+            ['id' => 'whisper-large-v3', 'output_modalities' => ['transcription']],
+            ['id' => 'qwen/qwen3.8-27b', 'context_window' => 131_072, 'max_completion_tokens' => 16_384, 'active' => true],
+            ['id' => 'retired', 'active' => false],
+        ], $reference);
+        self::assertSame(['zai-org/GLM-5.3-Flash', 'qwen/qwen3.8-27b'], \array_map(static fn (ModelInfo $m): string => $m->id, $gmi));
+        self::assertSame(1_048_576, $gmi[0]->contextLength);
+        self::assertSame(0.00000015, $gmi[0]->inputPricePerToken);
+        self::assertSame(0.00000003, $gmi[0]->cacheReadPricePerToken);
+        self::assertSame(['tools'], $gmi[0]->supportedParameters, 'features from the renamed author');
+        self::assertSame(16_384, $gmi[1]->maxCompletionTokens);
+    }
+
+    public function testAProviderWithoutAListUsesItsStaticModels(): void
+    {
+        $http = new FakeHttp();
+        $models = (new CompatibleCatalog($http->client(), self::preset('xiaomi'), 'k', '1', null))->fetch();
+        self::assertSame([], $http->requests, 'the list refuses a valid key: it is not asked');
+        self::assertSame('mimo-v2.6-pro', $models[0]->id);
+    }
+}

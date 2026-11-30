@@ -6,6 +6,7 @@ namespace Mercurius\Llm\OpenRouter;
 
 use Mercurius\Llm\ChatRequest;
 use Mercurius\Llm\ChatResponse;
+use Mercurius\Llm\Compatible\Wire;
 use Mercurius\Llm\ErrorKind;
 use Mercurius\Llm\FinishReason;
 use Mercurius\Llm\Gemini\GeminiModel;
@@ -30,8 +31,11 @@ final class PayloadMapper
     /**
      * @return array<string, mixed>
      */
-    public static function toPayload(ChatRequest $request, bool $stream, Dialect $dialect = Dialect::OpenRouter): array
+    public static function toPayload(ChatRequest $request, bool $stream, Dialect $dialect = Dialect::OpenRouter, ?Wire $wire = null): array
     {
+        if ($dialect === Dialect::Compatible) {
+            return self::compatible($request, $stream, $wire ?? new Wire());
+        }
         $gemini = $dialect === Dialect::Gemini;
         $moonshot = $dialect === Dialect::Moonshot;
         // Gemini 3 and later want the signature of a tool call back, and a stand-in for a call another provider made
@@ -93,6 +97,39 @@ final class PayloadMapper
 
         $payload = \array_replace($payload, $request->extra);
 
+        if ($stream) {
+            $payload['stream'] = true;
+            $payload['stream_options'] = ['include_usage' => true];
+        } else {
+            unset($payload['stream'], $payload['stream_options']);
+        }
+
+        return $payload;
+    }
+
+    /**
+     * The body for a compatible provider: the shape of OpenAI with the differences of its wire.
+     *
+     * @return array<string, mixed>
+     */
+    private static function compatible(ChatRequest $request, bool $stream, Wire $wire): array
+    {
+        $payload = [
+            'model' => $request->model,
+            'messages' => \array_map(static fn (Message $m): array => self::message($m, carrier: $wire->carrier), $request->messages),
+        ];
+        if ($request->tools !== []) {
+            $payload['tools'] = \array_map(static fn (ToolDefinition $t): array => self::tool($t), $request->tools);
+        }
+        $reasoning = $wire->reasoning($request->model, $request->reasoningEffort);
+        if ($request->maxTokens !== null) {
+            // a model that thinks bills its thinking against the ceiling: a small one would leave no room for the answer
+            $payload['max_tokens'] = $request->reasoningEffort === 'none' ? $request->maxTokens : \max($request->maxTokens, $wire->reasoningFloor);
+        }
+        if ($request->temperature !== null && $wire->temperature) {
+            $payload['temperature'] = $request->temperature;
+        }
+        $payload = \array_replace($payload, $reasoning, $request->extra);
         if ($stream) {
             $payload['stream'] = true;
             $payload['stream_options'] = ['include_usage' => true];
@@ -190,14 +227,24 @@ final class PayloadMapper
      * @param bool $signatures whether tool calls carry their signatures (the dialect of Google)
      * @param bool $stub whether a call without a signature gets the stand-in
      * @param bool $reasoning whether the reasoning of the turn goes back (the dialect of Moonshot)
+     * @param Wire::CARRIER_*|null $carrier how a compatible provider takes the reasoning back
      * @return array<string, mixed>
      */
-    private static function message(Message $message, bool $signatures = false, bool $stub = false, bool $reasoning = false): array
+    private static function message(Message $message, bool $signatures = false, bool $stub = false, bool $reasoning = false, ?string $carrier = null): array
     {
         $out = ['role' => $message->role->value];
         switch ($message->role) {
             case Role::Assistant:
                 $out['content'] = $message->content === '' && $message->toolCalls !== [] ? null : $message->content;
+                if ($carrier !== null && $carrier !== Wire::CARRIER_NONE) {
+                    // ref: references/hermes-agent/agent/message_sanitization.py@e96221fa:L705-L712 — a space, never an
+                    //      empty string, stands in on a route that refuses a turn with tool calls without reasoning
+                    if ($message->reasoning !== '') {
+                        $out['reasoning_content'] = $message->reasoning;
+                    } elseif ($carrier === Wire::CARRIER_PADDED && $message->toolCalls !== []) {
+                        $out['reasoning_content'] = ' ';
+                    }
+                }
                 if ($reasoning) {
                     // ref: references/kimi-code/packages/core/src/llm/builtin/provider/kimi/protocol.ts@a6ac07d:L90-L121
                     //      (applyKimiMessageExtras) — no empty text next to tool calls

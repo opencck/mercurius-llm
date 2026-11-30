@@ -1,0 +1,217 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Mercurius\Llm\ModelCatalog;
+
+use Amp\Cancellation;
+use Amp\Http\Client\HttpClient;
+use Mercurius\Llm\Compatible\CompatibleClient;
+use Mercurius\Llm\Compatible\Preset;
+use Mercurius\Llm\LlmException;
+use Mercurius\Llm\OpenRouter\HttpTransport;
+use Mercurius\Llm\OpenRouter\Json;
+
+/**
+ * The models of a compatible provider: its list (`GET /models`, or the static list of the preset), with the window,
+ * prices and modalities the list gives — Groq and GMI give them all, Alibaba only ids — and the rest from the public
+ * OpenRouter catalog. A model that answers not with text (speech, images, embeddings, realtime) is left out; a model
+ * the reference does not know stays, with careful features and no price.
+ *
+ * spec: packages/llm/BRIEF.md#каталог-совместимого-провайдера
+ *
+ * ref: references/hermes-agent/providers/base.py@e96221fa:L537-L611 (fetch_models) — the list under the address or
+ *      the models_url of the profile, the curated list when there is none
+ */
+final class CompatibleCatalog
+{
+    /** The window of a model nobody describes: the smallest a model for an agent has today. */
+    public const UNKNOWN_WINDOW = 32_768;
+
+    /** Organisations of a list whose name differs in the OpenRouter catalog. */
+    private const AUTHORS = ['zai-org' => 'z-ai', 'deepseek-ai' => 'deepseek', 'minimaxai' => 'minimax', 'stepfun-ai' => 'stepfun', 'xiaomimimo' => 'xiaomi'];
+
+    /** Ids that are not chat models, when the list says nothing of modalities. */
+    private const NOT_CHAT = '/(?:^|[-_\/.])(?:realtime|audio|tts|asr|whisper|speech|transcri|embed|embedding|rerank|image|vision-gen|video|vidu|cogview|cogvideo|livetranslate|ocr|moderation|guard)(?:$|[-_\/.\d])/i';
+
+    private readonly ?HttpTransport $transport;
+
+    public function __construct(
+        HttpClient $http,
+        private readonly Preset $preset,
+        #[\SensitiveParameter]
+        string $apiKey,
+        string $version,
+        private readonly ?OpenRouterCatalog $reference,
+        ?string $baseUrl = null,
+        float $timeout = 60.0,
+    ) {
+        $this->transport = $preset->modelsPath === null ? null : CompatibleClient::transport($http, $preset, $apiKey, $version, $baseUrl, \min(10.0, $timeout), $timeout, $timeout, 16 * 1024 * 1024);
+    }
+
+    /**
+     * @return list<ModelInfo> by the order of the list
+     * @throws LlmException
+     */
+    public function fetch(?Cancellation $cancellation = null): array
+    {
+        $entries = [];
+        if ($this->transport !== null && $this->preset->modelsPath !== null) {
+            $data = $this->transport->decodeJson($this->transport->send('GET', $this->preset->modelsPath, null, 'application/json', $cancellation), $cancellation);
+            $entries = Json::objects($data, 'data');
+        }
+        if ($entries === []) {
+            $entries = \array_map(static fn (string $id): array => ['id' => $id], $this->preset->staticModels);
+        }
+
+        return self::parse($entries, $this->index($cancellation), $this->preset->referenceAuthor);
+    }
+
+    /**
+     * @param list<array<array-key, mixed>> $entries
+     * @param array{0: array<string, ModelInfo>, 1: array<string, list<ModelInfo>>} $index the reference by id and by slug
+     * @return list<ModelInfo>
+     */
+    public static function parse(array $entries, array $index, ?string $author = null): array
+    {
+        $models = [];
+        $seen = [];
+        foreach ($entries as $entry) {
+            $id = Json::string($entry, 'id') ?? '';
+            if ($id === '' || isset($seen[$id]) || ($entry['active'] ?? true) === false || ($entry['is_ready'] ?? true) === false) {
+                continue;
+            }
+            $ref = self::reference($id, $index, $author);
+            $architecture = Json::object($entry, 'architecture');
+            $output = self::strings($entry, 'output_modalities') ?: self::strings($architecture, 'output_modalities');
+            $input = self::strings($entry, 'input_modalities') ?: self::strings($architecture, 'input_modalities');
+            if ($output === [] && $ref !== null) {
+                $output = $ref->outputModalities;
+            }
+            if ($output !== [] ? !\in_array('text', $output, true) : \preg_match(self::NOT_CHAT, $id) === 1) {
+                continue;
+            }
+            $seen[$id] = true;
+            $pricing = Json::object($entry, 'pricing');
+            $prompt = self::price($pricing, 'prompt');
+            $completion = self::price($pricing, 'completion');
+            $context = Json::int($entry, 'context_length') ?? Json::int($entry, 'context_window') ?? Json::int($entry, 'max_model_len');
+            $maxOut = Json::int($entry, 'max_completion_tokens') ?? Json::int($entry, 'max_output_length');
+            $models[] = new ModelInfo(
+                $id,
+                Json::string($entry, 'name') ?? $ref->name ?? $id,
+                $context !== null && $context > 0 ? $context : ($ref->contextLength ?? self::UNKNOWN_WINDOW),
+                $prompt ?? $ref?->inputPricePerToken,
+                $completion ?? $ref?->outputPricePerToken,
+                $input !== [] ? $input : ($ref->inputModalities ?? ['text']),
+                ['text'],
+                $ref->supportedParameters ?? ['tools', 'tool_choice'],
+                $maxOut !== null && $maxOut > 0 ? $maxOut : $ref?->maxCompletionTokens,
+                $prompt !== null ? self::price($pricing, 'input_cache_read') : $ref?->cacheReadPricePerToken,
+                $prompt !== null ? self::price($pricing, 'input_cache_write') : $ref?->cacheWritePricePerToken,
+                $ref?->intelligenceIndex,
+                $ref?->codingIndex,
+                $ref?->agenticIndex,
+                $ref->reasoningMandatory ?? false,
+            );
+        }
+
+        return $models;
+    }
+
+    /**
+     * The OpenRouter catalog by id and by the slug after the author; empty when there is no reference.
+     *
+     * @param list<ModelInfo> $reference
+     * @return array{0: array<string, ModelInfo>, 1: array<string, list<ModelInfo>>}
+     */
+    public static function indexOf(array $reference): array
+    {
+        $byId = [];
+        $bySlug = [];
+        foreach ($reference as $model) {
+            $id = \strtolower($model->id);
+            $byId[$id] = $model;
+            $slash = \strrpos($id, '/');
+            $bySlug[$slash === false ? $id : \substr($id, $slash + 1)][] = $model;
+        }
+
+        return [$byId, $bySlug];
+    }
+
+    /**
+     * @return array{0: array<string, ModelInfo>, 1: array<string, list<ModelInfo>>}
+     */
+    private function index(?Cancellation $cancellation): array
+    {
+        if ($this->reference === null) {
+            return [[], []];
+        }
+        try {
+            return self::indexOf($this->reference->fetch($cancellation));
+        } catch (LlmException) {
+            // the list stands without the reference: the models stay, without prices
+            return [[], []];
+        }
+    }
+
+    /**
+     * The OpenRouter entry of a model: its id as is, its author renamed, the author of the preset for a bare id, or
+     * the one entry with the same slug.
+     *
+     * @param array{0: array<string, ModelInfo>, 1: array<string, list<ModelInfo>>} $index
+     */
+    private static function reference(string $id, array $index, ?string $author): ?ModelInfo
+    {
+        [$byId, $bySlug] = $index;
+        $lower = \strtolower($id);
+        $slash = \strpos($lower, '/');
+        $candidates = [$lower];
+        if ($slash !== false) {
+            $org = \substr($lower, 0, $slash);
+            $candidates[] = (self::AUTHORS[$org] ?? $org) . \substr($lower, $slash);
+        } elseif ($author !== null) {
+            $candidates[] = $author . '/' . $lower;
+        }
+        foreach ($candidates as $candidate) {
+            if (isset($byId[$candidate])) {
+                return $byId[$candidate];
+            }
+        }
+        $slug = $slash === false ? $lower : \substr($lower, (int) \strrpos($lower, '/') + 1);
+        $same = $bySlug[$slug] ?? [];
+
+        return \count($same) === 1 ? $same[0] : null;
+    }
+
+    /**
+     * A price per token; prices are strings in these lists.
+     *
+     * @param array<array-key, mixed> $pricing
+     */
+    private static function price(array $pricing, string $key): ?float
+    {
+        /** @var mixed $value */
+        $value = $pricing[$key] ?? null;
+        if (\is_string($value) && \is_numeric($value)) {
+            $value = (float) $value;
+        }
+
+        return \is_int($value) || \is_float($value) ? ($value >= 0 ? (float) $value : null) : null;
+    }
+
+    /**
+     * @param array<array-key, mixed> $data
+     * @return list<string>
+     */
+    private static function strings(array $data, string $key): array
+    {
+        /** @var mixed $list */
+        $list = $data[$key] ?? null;
+        if (!\is_array($list)) {
+            return [];
+        }
+
+        return \array_values(\array_filter($list, static fn (mixed $v): bool => \is_string($v) && $v !== ''));
+    }
+}
