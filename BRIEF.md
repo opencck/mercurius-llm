@@ -291,6 +291,25 @@ GMI и Alibaba: поток, вызов инструмента со вложен�
 ([GitHub Copilot](../../brief/models.md#github-copilot)): им нужны хранилище секретов и вход владельца; запросы идут
 обычными `CompatibleClient` (с заголовками редактора) и `ResponsesClient`.
 
+## Видео
+
+`VideoRequest` (модель, описание, длительность, соотношение, разрешение, первый кадр, звук) → `VideoResult` (файл,
+тип, цена, задача; что ушло модели после подгонки).
+
+- **`OpenRouter\VideoClient`** — по плагину видео OpenRouter Hermes: `POST /videos`, опрос `GET /videos/{id}` до
+  конечного статуса (`completed`, `failed`, `cancelled`, `expired`), файл — `GET /videos/{id}/content` с ключом и
+  только с адреса OpenRouter, ссылки ответа (`unsigned_urls`) не берутся. Запрос подгоняется под запись модели в
+  открытом списке `GET /videos/models`: ближайшая длительность, высота разрешения и соотношение сторон; `frame_images`
+  и `generate_audio` — только где модель их берёт; неизвестная модель уходит как есть. Цена — `usage.cost` задачи.
+- **`Alibaba\VideoClient`** — Wan в Alibaba Model Studio: `POST /api/v1/services/aigc/video-generation/video-synthesis`
+  с `X-DashScope-Async: enable` на хост ключа (адрес рабочего пространства `ws-*.<регион>.maas.aliyuncs.com` или общий
+  региона; путь `/compatible-mode/v1` отбрасывается), опрос `GET /api/v1/tasks/{id}` (`SUCCEEDED`, `FAILED`,
+  `CANCELED`, `UNKNOWN`), файл — по `output.video_url` (подписанная ссылка на 24 часа) без ключа и только `https` на
+  `aliyuncs.com`. Тело Wan 3.0: `input.media` с `first_frame` (data: URL), `parameters.resolution` (`480P`/`720P`/
+  `1080P`), `ratio`, `duration` (2–30), `audio`, `watermark: false`; у Wan 2.x — 720P/1080P, 2–15 секунд, без `audio`.
+  Ошибки: квота, бесплатный уровень, долг, бюджет — `InsufficientCredits`; цензура — `ContentFilter`.
+- Ожидание и размер — параметры клиента (по умолчанию 15 минут и 30 МБ).
+
 ## Antigravity
 
 `Antigravity/AntigravityClient` — клиент сервиса `mercurius-antigravity` (модели плана Google Antigravity через
