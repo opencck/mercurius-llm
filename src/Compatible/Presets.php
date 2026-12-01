@@ -36,6 +36,10 @@ final class Presets
             // ref: references/hermes-agent/plugins/model-providers/kilocode/__init__.py@e96221fa:L6-L12 — a gateway in
             //      the format of OpenRouter
             new Preset('kilocode', 'KILOCODE_API_KEY', ['https://api.kilo.ai/api/gateway'], new Wire(efforts: self::OPENAI_COMPAT, effortShape: Wire::EFFORT_OBJECT)),
+            // ref: references/hermes-agent/plugins/model-providers/nous/__init__.py@e96221fa:L61-L75 — the inference API
+            //      of the Nous Portal by NOUS_API_KEY, the reasoning object, medium when none is asked; the portal tags of
+            //      Hermes (product=hermes-agent) are its own name and are not sent
+            new Preset('nous', 'NOUS_API_KEY', ['https://inference-api.nousresearch.com/v1'], new Wire(efforts: self::OPENAI_COMPAT, effortShape: Wire::EFFORT_OBJECT, defaultEffort: 'medium')),
             // ref: references/hermes-agent/plugins/model-providers/nvidia/__init__.py@e96221fa:L9-L37 — a tool message
             //      without `name`: ours never has one
             new Preset('nvidia', 'NVIDIA_API_KEY', ['https://integrate.api.nvidia.com/v1'], baseUrlEnv: 'NVIDIA_BASE_URL'),

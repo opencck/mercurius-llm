@@ -211,6 +211,7 @@ GMI и Alibaba: поток, вызов инструмента со вложен�
 |---|---|---|---|
 | `vercel` | `ai-gateway.vercel.sh/v1` | `AI_GATEWAY_API_KEY` | `reasoning: {effort}`, без усилия — `medium` |
 | `kilocode` | `api.kilo.ai/api/gateway` | `KILOCODE_API_KEY` | `reasoning: {effort}` |
+| `nous` | `inference-api.nousresearch.com/v1` | `NOUS_API_KEY` | `reasoning: {effort}`, без усилия — `medium`; ключ платит кредитами портала, не подпиской |
 | `nvidia` | `integrate.api.nvidia.com/v1` | `NVIDIA_API_KEY` | — |
 | `gmi` | `api.gmi-serving.com/v1` | `GMI_API_KEY` | список с окнами и ценами |
 | `upstage` | `api.upstage.ai/v1` | `UPSTAGE_API_KEY` | без усилия — `medium`, Solar Mini — без |

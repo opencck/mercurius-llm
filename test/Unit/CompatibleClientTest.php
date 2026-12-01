@@ -188,6 +188,9 @@ final class CompatibleClientTest extends AsyncTestCase
         self::assertSame(['effort' => 'medium'], self::payload('vercel', 'openai/gpt-5.6-luna', null)['reasoning'], 'the gateway is asked for medium');
         self::assertSame(['effort' => 'xhigh'], self::payload('kilocode', 'anthropic/claude-opus-5', 'xhigh')['reasoning']);
         self::assertArrayNotHasKey('reasoning', self::payload('kilocode', 'x/y', null));
+        self::assertSame(['effort' => 'medium'], self::payload('nous', 'Hermes-5-70B', null)['reasoning'], 'Nous is asked for medium, as Hermes does');
+        self::assertSame('https://inference-api.nousresearch.com/v1', \Mercurius\Llm\Compatible\Presets::of('nous')?->urls[0]);
+        self::assertSame(\Mercurius\Llm\Provider\Billing::Metered, \Mercurius\Llm\Provider\Providers::billing('nous'), 'a key pays from the credits');
         self::assertSame('max', self::payload('ollama-cloud', 'deepseek-v4', 'xhigh')['reasoning_effort']);
         self::assertSame('none', self::payload('ollama-cloud', 'deepseek-v4', 'none')['reasoning_effort']);
         self::assertSame('high', self::payload('tencent-tokenhub', 'hy4-preview', null)['reasoning_effort']);

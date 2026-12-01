@@ -55,7 +55,7 @@ final class Providers
         'opencode-zen' => ['OpenCode Zen', Billing::Metered, ['opencode', 'zen']],
         'opencode-go' => ['OpenCode Go (subscription)', Billing::Subscription, []],
         'copilot' => ['GitHub Copilot (subscription)', Billing::Subscription, ['github-copilot']],
-        'nous' => ['Nous Portal', Billing::Subscription, ['nous-portal']],
+        'nous' => ['Nous Portal', Billing::Metered, ['nous-portal', 'nousresearch']],
         'vercel' => ['Vercel AI Gateway', Billing::Metered, ['ai-gateway', 'vercel-ai-gateway']],
         'kilocode' => ['Kilo Code', Billing::Metered, ['kilo', 'kilo-code']],
         'nvidia' => ['NVIDIA NIM', Billing::Metered, ['nvidia-nim', 'nim']],
