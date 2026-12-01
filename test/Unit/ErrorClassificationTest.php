@@ -119,4 +119,13 @@ final class ErrorClassificationTest extends AsyncTestCase
         self::assertFalse((new LlmException(ErrorKind::BadRequest, $text, 400))->modelOutsidePlan(), 'a refusal of the plan is a 403');
         self::assertFalse((new LlmException(ErrorKind::BadRequest, 'Your current plan supports only k3 up to 256K context.', 403))->modelOutsidePlan());
     }
+
+    public function testACopilotPlanThatDoesNotServeTheModelPutsItOutsideThePlan(): void
+    {
+        // spec: packages/llm/BRIEF.md#github-copilot — Copilot Free lists models it then refuses with a 400
+        self::assertTrue((new LlmException(ErrorKind::BadRequest, 'GitHub Copilot (400): The requested model is not supported.', 400))->modelOutsidePlan());
+        self::assertTrue((new LlmException(ErrorKind::BadRequest, 'GitHub Copilot (400): model_not_supported', 400))->modelOutsidePlan());
+        self::assertFalse((new LlmException(ErrorKind::BadRequest, 'GitHub Copilot (400): model_not_available_for_integrator', 400))->modelOutsidePlan(), 'a stale token, not the plan');
+        self::assertFalse((new LlmException(ErrorKind::BadRequest, 'Invalid request: messages must not be empty', 400))->modelOutsidePlan());
+    }
 }

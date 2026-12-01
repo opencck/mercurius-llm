@@ -39,10 +39,24 @@ final class LlmException extends \RuntimeException
      * Whether a subscription refused because its plan does not include the model (Kimi Code: "Your current subscription
      * does not have access to …"); a window outside the plan, which depends on the length of a request, is not that.
      *
+     * GitHub Copilot lists models its plan then refuses with a 400 "The requested model is not supported" (Copilot Free):
+     * that model is outside the plan too.
+     *
      * spec: packages/llm/BRIEF.md#moonshot-и-kimi-code
+     * spec: packages/llm/BRIEF.md#github-copilot
+     *
+     * ref: references/hermes-labs-plugins/github-copilot/copilot/credentials.py@9ab596a:L565-L570
+     *      (_STALE_CREDENTIAL_MARKERS) — the words of the refusal; Hermes takes them for a stale token and exchanges it
+     *      again, here the token is fresh (other models of the plan answer with it), so the model is the one refused
      */
     public function modelOutsidePlan(): bool
     {
+        if ($this->status === 400) {
+            $lower = \strtolower($this->getMessage());
+
+            return \str_contains($lower, 'the requested model is not supported') || \str_contains($lower, 'model_not_supported');
+        }
+
         return $this->status === 403 && OpenRouter\ErrorClassifier::modelOutsidePlan($this->getMessage());
     }
 }
