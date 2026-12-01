@@ -16,6 +16,9 @@ use Mercurius\Llm\OpenRouter\Json;
  * ref: references/hermes-labs-plugins/github-copilot/copilot/catalog.py@9ab596a:L125-L163
  *      (_copilot_catalog_item_is_text_model, _copilot_text_models) and L270-L276 — the window from
  *      `max_context_window_tokens`, else `max_prompt_tokens`
+ * ref: references/hermes-labs-plugins/github-copilot/copilot/catalog.py@9ab596a:L198-L204 — GitHub may say
+ *      `model_picker_enabled: false` of every model: the flag is a hint, the list is read again without it. A model
+ *      whose `policy.state` is `disabled` is left out (Hermes keeps it): the account has not enabled it, a call fails
  */
 final class CopilotCatalog
 {
@@ -27,11 +30,25 @@ final class CopilotCatalog
      */
     public static function parse(array $data): array
     {
+        $models = self::models($data, false);
+
+        return $models === [] ? self::models($data, true) : $models;
+    }
+
+    /**
+     * @param array<array-key, mixed> $data
+     * @return list<ModelInfo>
+     */
+    private static function models(array $data, bool $ignorePicker): array
+    {
         $models = [];
         $seen = [];
         foreach (Json::objects($data, 'data') as $item) {
             $id = Json::string($item, 'id') ?? '';
-            if ($id === '' || isset($seen[$id]) || ($item['model_picker_enabled'] ?? true) === false) {
+            if ($id === '' || isset($seen[$id]) || (!$ignorePicker && ($item['model_picker_enabled'] ?? true) === false)) {
+                continue;
+            }
+            if (Json::string(Json::object($item, 'policy'), 'state') === 'disabled') {
                 continue;
             }
             $capabilities = Json::object($item, 'capabilities');

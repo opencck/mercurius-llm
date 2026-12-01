@@ -282,7 +282,9 @@ GMI и Alibaba: поток, вызов инструмента со вложен�
 `ModelCatalog/CopilotCatalog::parse()` — модели аккаунта Copilot из ответа `GET /models` его API, по плагину
 `github-copilot` Hermes: только модели чата (`capabilities.type: chat`, конечная точка чата, не скрыты из выбора),
 окно — `max_context_window_tokens`, иначе `max_prompt_tokens`; картинки — `supports.vision`, инструменты —
-`supports.tool_calls`; цена 0 (платит план). Вход, обмен токена и запросы — в приложении
+`supports.tool_calls`; цена 0 (платит план). Если скрыты все модели (`model_picker_enabled: false` у каждой — так
+отвечает аккаунт Copilot Free), список читается без этого флага, как у Hermes; модель с `policy.state: disabled`
+аккаунт не включил — её нет в списке (Hermes её оставляет, вызов упал бы). Вход, обмен токена и запросы — в приложении
 ([GitHub Copilot](../../brief/models.md#github-copilot)): им нужны хранилище секретов и вход владельца; запросы идут
 обычными `CompatibleClient` (с заголовками редактора) и `ResponsesClient`.
 
