@@ -76,6 +76,18 @@ final class ModelInfo
         return $this->supports('tools');
     }
 
+    /** Whether the model writes text; a catalog that does not say what a model outputs means text. */
+    public function writesText(): bool
+    {
+        return $this->outputModalities === [] || \in_array('text', $this->outputModalities, true);
+    }
+
+    /** Whether the model outputs this: image, speech, video, transcription, embeddings. */
+    public function outputs(string $modality): bool
+    {
+        return \in_array($modality, $this->outputModalities, true);
+    }
+
     /**
      * Estimates the cost of a call from the catalog prices; null when a needed price is unknown.
      * Cache buckets fall back to the input price when no cache price is published.

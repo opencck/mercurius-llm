@@ -30,12 +30,14 @@ final class OpenRouterCatalog
     }
 
     /**
+     * @param bool $everyOutput every model — of speech, pictures, video, transcription too — not only the ones that
+     *                          write text (the default of the endpoint); each with its output modalities
      * @return list<ModelInfo>
      * @throws LlmException
      */
-    public function fetch(?Cancellation $cancellation = null): array
+    public function fetch(?Cancellation $cancellation = null, bool $everyOutput = false): array
     {
-        $response = $this->transport->send('GET', '/models', null, 'application/json', $cancellation);
+        $response = $this->transport->send('GET', $everyOutput ? '/models?output_modalities=all' : '/models', null, 'application/json', $cancellation);
 
         return self::parse($this->transport->decodeJson($response, $cancellation));
     }

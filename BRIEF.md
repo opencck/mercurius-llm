@@ -310,6 +310,25 @@ GMI и Alibaba: поток, вызов инструмента со вложен�
   Ошибки: квота, бесплатный уровень, долг, бюджет — `InsufficientCredits`; цензура — `ContentFilter`.
 - Ожидание и размер — параметры клиента (по умолчанию 15 минут и 30 МБ).
 
+## Речь
+
+Синтез и распознавание речи моделями OpenRouter — их отдельные API, не чат.
+
+- **`OpenRouter\SpeechClient`** — `SpeechRequest` (модель, текст до 10 000 символов, голос, указания о подаче) →
+  `SpeechResult` (файл, тип, голос, `x-generation-id`). `POST /audio/speech` в форме API речи OpenAI. Запрос
+  подгоняется под карточку модели `GET /audio/speech/models/{id}` (вариант `:free` — по карточке своей модели):
+  голос из её списка (без голоса большинство моделей отказывает; не названный или чужой — первый), формат — сжатый
+  первым (`mp3`, `opus`, `aac`, затем `wav`, `flac`, `pcm`); неизвестная модель уходит как есть. Сырой PCM — единственный
+  формат части моделей (HeyGen) — приходит с частотой в типе (`audio/pcm;rate=44100;channels=1`, 16 бит) и
+  оборачивается в WAV. Цены в ответе нет (по `x-generation-id` она сразу не находится): её считает вызывающий по
+  каталогу — у модели с ценой за символ это цена входа на число символов.
+- **`OpenRouter\TranscriptionClient`** — `POST /audio/transcriptions`, в отличие от OpenAI — JSON, а не форма:
+  `input_audio.data` (base64) и `format` по расширению файла (голосовое Telegram — `ogg`). Ответ — текст и
+  `usage` (секунды, токены, `cost`) → `TranscriptionResult`.
+- **Каталог всех выходов.** `OpenRouterCatalog::fetch(everyOutput: true)` — `GET /models?output_modalities=all`: без
+  параметра OpenRouter отдаёт только модели, пишущие текст, и модели речи, картинок, видео и распознавания в каталог
+  не попадают. `ModelInfo::writesText()` и `outputs()` говорят, что модель выдаёт; пустой список выходов — текст.
+
 ## Antigravity
 
 `Antigravity/AntigravityClient` — клиент сервиса `mercurius-antigravity` (модели плана Google Antigravity через
