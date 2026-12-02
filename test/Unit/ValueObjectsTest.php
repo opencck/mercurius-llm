@@ -113,6 +113,16 @@ final class ValueObjectsTest extends TestCase
         self::assertNull((new Usage())->plus(new Usage())->costUsd);
     }
 
+    public function testRemoteCostIsKeptApartAndSummed(): void
+    {
+        $remote = new Usage(10, 5, 0, 0, 0, 0.0, 0.02);
+        self::assertSame(0.0, $remote->costUsd, 'what the call cost here');
+        self::assertSame(0.02, $remote->remoteUsd, 'what the neighbour paid for it');
+        self::assertSame(0.02, $remote->plus(new Usage(1, 1))->remoteUsd, 'a sum with nothing remote keeps it');
+        self::assertSame(0.05, round($remote->plus(new Usage(0, 0, 0, 0, 0, null, 0.03))->remoteUsd ?? 0.0, 6));
+        self::assertNull((new Usage())->plus(new Usage())->remoteUsd);
+    }
+
     public function testFinishReasonMapping(): void
     {
         self::assertSame(FinishReason::Stop, FinishReason::fromOpenAi('stop'));

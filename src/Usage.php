@@ -21,6 +21,11 @@ final class Usage
         public readonly int $reasoningTokens = 0,
         /** Cost reported by the provider, in USD; null when the provider did not report it. */
         public readonly ?float $costUsd = null,
+        /**
+         * What the call cost the one who served it, when that is another agent: the caller pays nothing ($costUsd is
+         * 0) and still sees the spend. null — not such a call.
+         */
+        public readonly ?float $remoteUsd = null,
     ) {
     }
 
@@ -51,6 +56,9 @@ final class Usage
             $this->costUsd === null && $other->costUsd === null
                 ? null
                 : ($this->costUsd ?? 0.0) + ($other->costUsd ?? 0.0),
+            $this->remoteUsd === null && $other->remoteUsd === null
+                ? null
+                : ($this->remoteUsd ?? 0.0) + ($other->remoteUsd ?? 0.0),
         );
     }
 }
