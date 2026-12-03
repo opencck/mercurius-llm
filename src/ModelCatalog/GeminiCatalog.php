@@ -66,12 +66,6 @@ final class GeminiCatalog
         $models = [];
         foreach (\array_keys($ids) as $id) {
             $ref = $known[self::REFERENCE_PREFIX . $id] ?? null;
-            // spec: packages/llm/BRIEF.md#медиа-совместимых-провайдеров — a model that draws stays as one of pictures:
-            //       the compatible address of Gemini serves images/generations; its speech and video do not go there
-            if ($ref !== null && $ref->outputs('image')) {
-                $models[] = new ModelInfo($id, $ref->name, $ref->contextLength, $ref->inputPricePerToken, $ref->outputPricePerToken, ['text'], ['image']);
-                continue;
-            }
             if ($ref === null || \preg_match(self::NOT_CHAT, $id) === 1 || $ref->outputModalities !== ['text']) {
                 continue;
             }

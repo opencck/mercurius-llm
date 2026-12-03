@@ -29,14 +29,12 @@ final class MediaApis
         'deepinfra' => [self::TRANSCRIPTION, self::IMAGE],
         'zai' => [self::TRANSCRIPTION, self::IMAGE],
         'nebius' => [self::IMAGE],
-        'gemini' => [self::IMAGE],
     ];
 
     /** The addresses of the providers that are not compatible presets. */
     private const OWN = [
         'openai' => 'https://api.openai.com/v1',
         'xai' => 'https://api.x.ai/v1',
-        'gemini' => 'https://generativelanguage.googleapis.com/v1beta/openai',
     ];
 
     /** Characters of one request of speech: Groq Orpheus takes 200. */

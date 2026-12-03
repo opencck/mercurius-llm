@@ -39,9 +39,14 @@ final class ImagesClient
         string $baseUrl,
         private readonly string $provider,
         int $maxBytes = 20 * 1024 * 1024,
+        /**
+         * The client a link of a picture is fetched with: the caller gives one that follows no redirects and dials no
+         * inner address — the link comes from the answer of a provider; null — the client of the API
+         */
+        ?HttpClient $links = null,
     ) {
         $this->transport = new HttpTransport($http, $apiKey, \rtrim($baseUrl, '/'), null, null, 10.0, 180.0, 300.0, (int) ((float) $maxBytes * 1.4) + 65536);
-        $this->links = new HttpTransport($http, null, '', null, null, 10.0, 60.0, 120.0, $maxBytes);
+        $this->links = new HttpTransport($links ?? $http, null, '', null, null, 10.0, 60.0, 120.0, $maxBytes);
     }
 
     /**
@@ -75,7 +80,13 @@ final class ImagesClient
             throw new LlmException(ErrorKind::Unknown, $this->provider . ': the image model returned no picture');
         }
 
-        return new ImageResult($images, new Usage(0, 0), $request->model);
+        // the tokens of GPT Image (input_tokens, output_tokens) or of the chat form: the limits of tokens hold them
+        $usage = Json::object($data, 'usage');
+
+        return new ImageResult($images, new Usage(
+            Json::int($usage, 'input_tokens') ?? Json::int($usage, 'prompt_tokens') ?? 0,
+            Json::int($usage, 'output_tokens') ?? Json::int($usage, 'completion_tokens') ?? 0,
+        ), $request->model);
     }
 
     /** @throws LlmException */

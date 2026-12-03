@@ -16,7 +16,8 @@ final class MediaApisTest extends TestCase
         self::assertTrue(MediaApis::supports('groq', MediaApis::SPEECH));
         self::assertFalse(MediaApis::supports('groq', MediaApis::IMAGE), 'Groq draws nothing');
         self::assertFalse(MediaApis::supports('nope', MediaApis::IMAGE));
-        self::assertSame(['openai', 'xai', 'deepinfra', 'zai', 'nebius', 'gemini'], MediaApis::providers(MediaApis::IMAGE));
+        self::assertSame(['openai', 'xai', 'deepinfra', 'zai', 'nebius'], MediaApis::providers(MediaApis::IMAGE));
+        self::assertFalse(MediaApis::supports('gemini', MediaApis::IMAGE), 'its image models are not the ones of images/generations: not until checked live');
         self::assertSame(['groq', 'openai', 'deepinfra', 'zai'], MediaApis::providers(MediaApis::TRANSCRIPTION));
         self::assertSame(['groq', 'openai'], MediaApis::providers(MediaApis::SPEECH));
     }
@@ -26,7 +27,6 @@ final class MediaApisTest extends TestCase
         self::assertSame('https://api.groq.com/openai/v1', MediaApis::address('groq'));
         self::assertSame('https://api.openai.com/v1', MediaApis::address('openai'));
         self::assertSame('https://api.x.ai/v1', MediaApis::address('xai'));
-        self::assertSame('https://generativelanguage.googleapis.com/v1beta/openai', MediaApis::address('gemini'));
         self::assertSame('https://open.bigmodel.cn/api/paas/v4', MediaApis::address('zai', 'https://open.bigmodel.cn/api/paas/v4/'));
         self::assertNull(MediaApis::address('nope'));
     }

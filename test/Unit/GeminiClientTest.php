@@ -242,10 +242,7 @@ final class GeminiClientTest extends AsyncTestCase
         $models = (new GeminiCatalog($client, 'AIza-secret', new OpenRouterCatalog($client)))->fetch();
 
         self::assertSame('https://generativelanguage.googleapis.com/v1beta/openai/models', (string) $http->requests[0]->getUri());
-        self::assertSame(['gemini-3.8-flash', 'gemini-nano-banana-2.1', 'gemma-4'], \array_map(static fn ($m) => $m->id, $models));
-        self::assertSame(['image'], $models[1]->outputModalities, 'a model that draws stays as one of pictures');
-        self::assertSame(0.00001, $models[1]->outputPricePerToken);
-        \array_splice($models, 1, 1);
+        self::assertSame(['gemini-3.8-flash', 'gemma-4'], \array_map(static fn ($m) => $m->id, $models));
         self::assertSame(0.00000075, $models[0]->inputPricePerToken);
         self::assertSame(['text', 'image', 'video'], $models[0]->inputModalities);
         self::assertTrue($models[0]->supportsTools());
