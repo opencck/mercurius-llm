@@ -29,7 +29,29 @@ final class OpenAICatalog
     /** Families that are not text models at all: the Responses API does not serve them either. */
     private const NOT_TEXT = '/(search|deep-research|realtime|audio|transcribe|tts|image)/i';
 
+    /** The models of media by their id: what they output; realtime and chat with audio are not among them. */
+    private const MEDIA = [
+        'transcription' => '/(?:^whisper-|transcribe)/i',
+        'speech' => '/(?:^tts-|-tts(?:-|$))/i',
+        'image' => '/(?:^gpt-image|^dall-e|^chatgpt-image)/i',
+    ];
+
     private readonly HttpTransport $transport;
+
+    /** What a model of media of OpenAI outputs; null — not a model of media. */
+    private static function mediaOf(string $id): ?string
+    {
+        if (\str_contains($id, 'realtime')) {
+            return null;
+        }
+        foreach (self::MEDIA as $output => $pattern) {
+            if (\preg_match($pattern, $id) === 1) {
+                return $output;
+            }
+        }
+
+        return null;
+    }
 
     public function __construct(
         HttpClient $http,
@@ -69,6 +91,13 @@ final class OpenAICatalog
         $models = [];
         foreach ($ids as $id) {
             $ref = $known[self::REFERENCE_PREFIX . $id] ?? null;
+            // spec: packages/llm/BRIEF.md#медиа-совместимых-провайдеров — transcription, speech and pictures of the key stay
+            //       with their output; the price of the reference when it knows the model
+            $media = self::mediaOf($id);
+            if ($media !== null) {
+                $models[] = new ModelInfo($id, $ref->name ?? $id, $ref?->contextLength, $ref?->inputPricePerToken, $ref?->outputPricePerToken, $media === 'transcription' ? ['audio'] : ['text'], [$media]);
+                continue;
+            }
             if ($ref === null || \preg_match($this->responses ? self::NOT_TEXT : self::NOT_CHAT, $id) === 1) {
                 continue;
             }

@@ -64,7 +64,33 @@ final class OpenAICatalogTest extends AsyncTestCase
 
         $models = (new OpenAICatalog($client, 'sk-proj', new OpenRouterCatalog($client), responses: true))->fetch();
 
-        self::assertSame(['gpt-6.1-codex', 'gpt-6.1-sol'], \array_map(static fn($m) => $m->id, $models));
+        self::assertSame(['gpt-6.1-codex', 'gpt-6.1-sol', 'gpt-6-tts'], \array_map(static fn($m) => $m->id, $models));
         self::assertTrue($models[1]->supportsTools());
+        self::assertTrue($models[2]->outputs('speech'), 'a model of speech stays as one');
+    }
+
+    /** spec: packages/llm/BRIEF.md#медиа-совместимых-провайдеров — the models of media of the key stay, with their output */
+    public function testTheModelsOfMediaStayWithTheirOutput(): void
+    {
+        $http = (new FakeHttp())
+            ->respond(200, '{"data":[{"id":"gpt-6-luna"},{"id":"whisper-1"},{"id":"gpt-4o-transcribe"},{"id":"gpt-4o-mini-tts"},{"id":"gpt-image-2"},{"id":"gpt-realtime"},{"id":"text-embedding-3-small"}]}')
+            ->respond(200, '{"data":[{"id":"openai/gpt-6-luna","name":"Luna","context_length":1000,"pricing":{"prompt":"0.000001","completion":"0.000002"}},'
+                . '{"id":"openai/whisper-1","name":"Whisper","context_length":0,"architecture":{"input_modalities":["audio"],"output_modalities":["transcription"]},"pricing":{"prompt":"0.0001","completion":"0"}}]}');
+        $client = $http->client();
+
+        $models = (new OpenAICatalog($client, 'sk-proj', new OpenRouterCatalog($client), responses: true))->fetch();
+        $byId = [];
+        foreach ($models as $model) {
+            $byId[$model->id] = $model;
+        }
+
+        self::assertSame(['gpt-6-luna', 'whisper-1', 'gpt-4o-transcribe', 'gpt-4o-mini-tts', 'gpt-image-2'], \array_keys($byId));
+        self::assertTrue($byId['whisper-1']->outputs('transcription'));
+        self::assertSame(0.0001, $byId['whisper-1']->inputPricePerToken, 'the price of the reference when it knows the model');
+        self::assertSame(['audio'], $byId['gpt-4o-transcribe']->inputModalities);
+        self::assertTrue($byId['gpt-4o-transcribe']->outputs('transcription'));
+        self::assertTrue($byId['gpt-4o-mini-tts']->outputs('speech'));
+        self::assertTrue($byId['gpt-image-2']->outputs('image'));
+        self::assertFalse($byId['gpt-image-2']->writesText());
     }
 }
