@@ -37,9 +37,10 @@ final class MediaApisTest extends TestCase
         self::assertNull(MediaApis::speechLimit('openai'));
         self::assertSame('wav', MediaApis::speechFormat('groq'));
         self::assertSame('mp3', MediaApis::speechFormat('openai'));
-        self::assertNull(MediaApis::imageFormat('zai'), 'z.ai gives a link only');
-        self::assertSame('b64_json', MediaApis::imageFormat('deepinfra'));
-        self::assertSame('b64_json', MediaApis::imageFormat('openai'));
+        self::assertNull(MediaApis::imageFormat('zai', 'glm-image'), 'z.ai gives a link only');
+        self::assertSame('b64_json', MediaApis::imageFormat('deepinfra', 'black-forest-labs/FLUX-1-schnell'));
+        self::assertSame('b64_json', MediaApis::imageFormat('openai', 'dall-e-3'));
+        self::assertNull(MediaApis::imageFormat('openai', 'gpt-image-2'), 'GPT Image refuses the field and always gives base64 (live, 2026-12-03)');
         self::assertSame('autumn', MediaApis::voice('groq', 'canopylabs/orpheus-v1-english'), 'Orpheus refuses a request without a voice');
         self::assertSame('noura', MediaApis::voice('groq', 'canopylabs/orpheus-arabic-saudi'));
         self::assertSame('alloy', MediaApis::voice('openai', 'gpt-4o-mini-tts'));

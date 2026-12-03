@@ -95,9 +95,16 @@ final class MediaApis
         };
     }
 
-    /** The response_format of pictures to ask for; null — the provider gives a link and takes no such field. */
-    public static function imageFormat(string $provider): ?string
+    /**
+     * The response_format of pictures to ask for; null — no such field: the provider gives a link (z.ai), or the model
+     * refuses it and always gives base64 (GPT Image of OpenAI: «Unknown parameter: 'response_format'», live 2026-12-03).
+     */
+    public static function imageFormat(string $provider, string $model): ?string
     {
-        return \in_array($provider, self::IMAGE_LINK_ONLY, true) ? null : 'b64_json';
+        if (\in_array($provider, self::IMAGE_LINK_ONLY, true) || ($provider === 'openai' && \str_starts_with($model, 'gpt-image'))) {
+            return null;
+        }
+
+        return 'b64_json';
     }
 }
