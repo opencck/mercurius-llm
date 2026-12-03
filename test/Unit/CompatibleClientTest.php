@@ -279,7 +279,9 @@ final class CompatibleClientTest extends AsyncTestCase
             ['id' => 'mystery-model'],
             ['id' => 'dup'],
         ], $reference);
-        self::assertSame(['qwen4-max', 'kimi-k3.1-pro', 'mystery-model', 'dup'], \array_map(static fn (ModelInfo $m): string => $m->id, $alibaba));
+        self::assertSame(['qwen4-max', 'kimi-k3.1-pro', 'qwen-image-2.1-pro', 'mystery-model', 'dup'], \array_map(static fn (ModelInfo $m): string => $m->id, $alibaba));
+        self::assertTrue($alibaba[2]->outputs('image'), 'a model of pictures stays with its output');
+        \array_splice($alibaba, 2, 1);
         self::assertSame(262_144, $alibaba[0]->contextLength);
         self::assertSame(0.000001, $alibaba[0]->inputPricePerToken);
         self::assertSame(['text', 'image'], $alibaba[0]->inputModalities);
@@ -300,12 +302,44 @@ final class CompatibleClientTest extends AsyncTestCase
             ['id' => 'qwen/qwen3.8-27b', 'context_window' => 131_072, 'max_completion_tokens' => 16_384, 'active' => true],
             ['id' => 'retired', 'active' => false],
         ], $reference);
-        self::assertSame(['zai-org/GLM-5.3-Flash', 'qwen/qwen3.8-27b'], \array_map(static fn (ModelInfo $m): string => $m->id, $gmi));
+        self::assertSame(['zai-org/GLM-5.3-Flash', 'canopylabs/orpheus-v1-english', 'whisper-large-v3', 'qwen/qwen3.8-27b'], \array_map(static fn (ModelInfo $m): string => $m->id, $gmi));
         self::assertSame(1_048_576, $gmi[0]->contextLength);
         self::assertSame(0.00000015, $gmi[0]->inputPricePerToken);
         self::assertSame(0.00000003, $gmi[0]->cacheReadPricePerToken);
         self::assertSame(['tools'], $gmi[0]->supportedParameters, 'features from the renamed author');
-        self::assertSame(16_384, $gmi[1]->maxCompletionTokens);
+        self::assertSame(16_384, $gmi[3]->maxCompletionTokens);
+        self::assertTrue($gmi[1]->outputs('speech'));
+        self::assertTrue($gmi[2]->outputs('transcription'));
+    }
+
+    /** spec: packages/llm/BRIEF.md#каталог-совместимого-провайдера — a model of media stays, with what it outputs */
+    public function testTheCatalogKeepsModelsOfMediaWithTheirOutput(): void
+    {
+        $models = CompatibleCatalog::parse([
+            ['id' => 'whisper-large-v3', 'active' => true, 'context_window' => 448],
+            ['id' => 'whisper-large-v3-turbo'],
+            ['id' => 'canopylabs/orpheus-v1-english'],
+            ['id' => 'meta-llama/llama-prompt-guard-2-86m'],
+            ['id' => 'qwen/qwen3.8-27b'],
+            ['id' => 'grok-imagine-image'],
+            ['id' => 'cogvideox-3'],
+            ['id' => 'text-embedding-3-small'],
+            ['id' => 'qwen-audio-3.1-realtime-flash'],
+        ], [[], []]);
+        $byId = [];
+        foreach ($models as $model) {
+            $byId[$model->id] = $model;
+        }
+
+        self::assertSame(['whisper-large-v3', 'whisper-large-v3-turbo', 'canopylabs/orpheus-v1-english', 'qwen/qwen3.8-27b', 'grok-imagine-image', 'cogvideox-3'], \array_keys($byId));
+        self::assertTrue($byId['whisper-large-v3']->outputs('transcription'));
+        self::assertSame(['audio'], $byId['whisper-large-v3']->inputModalities, 'speech is heard from audio');
+        self::assertFalse($byId['whisper-large-v3']->writesText(), 'a text role does not take it');
+        self::assertTrue($byId['canopylabs/orpheus-v1-english']->outputs('speech'));
+        self::assertFalse($byId['canopylabs/orpheus-v1-english']->writesText());
+        self::assertTrue($byId['grok-imagine-image']->outputs('image'));
+        self::assertTrue($byId['cogvideox-3']->outputs('video'));
+        self::assertTrue($byId['qwen/qwen3.8-27b']->writesText());
     }
 
     public function testAProviderWithoutAListUsesItsStaticModels(): void

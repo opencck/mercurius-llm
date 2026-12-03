@@ -31,8 +31,19 @@ final class CompatibleCatalog
     /** Organisations of a list whose name differs in the OpenRouter catalog. */
     private const AUTHORS = ['zai-org' => 'z-ai', 'deepseek-ai' => 'deepseek', 'minimaxai' => 'minimax', 'stepfun-ai' => 'stepfun', 'xiaomimimo' => 'xiaomi'];
 
-    /** Ids that are not chat models, when the list says nothing of modalities. */
-    private const NOT_CHAT = '/(?:^|[-_\/.])(?:realtime|audio|tts|asr|whisper|speech|transcri|embed|embedding|rerank|image|vision-gen|video|vidu|cogview|cogvideo|livetranslate|ocr|moderation|guard)(?:$|[-_\/.\d])/i';
+    /** Ids of models no category takes, when the list says nothing of modalities: embeddings, ranking, guards, live audio. */
+    private const SKIP = '/(?:^|[-_\/.])(?:realtime|embed|embedding|rerank|livetranslate|ocr|moderation|guard)(?:$|[-_\/.\d])/i';
+
+    /** What a model of media outputs, by its id, when the list says nothing of modalities: the first that matches. */
+    private const MEDIA = [
+        'transcription' => '/(?:^|[-_\/.])(?:whisper|asr|stt|transcri\w*)(?:$|[-_\/.\d])/i',
+        'speech' => '/(?:^|[-_\/.])(?:tts|orpheus|speech|audio)(?:$|[-_\/.\d])/i',
+        'video' => '/(?:^|[-_\/.])(?:video|vidu|cogvideo\w*|t2v|i2v)(?:$|[-_\/.\d])/i',
+        'image' => '/(?:^|[-_\/.])(?:image|cogview|flux|sdxl|vision-gen)(?:$|[-_\/.\d])/i',
+    ];
+
+    /** The outputs of media a category takes; a list naming only others (embeddings) leaves the model out. */
+    private const MEDIA_OUTPUTS = ['transcription', 'speech', 'image', 'video'];
 
     private readonly ?HttpTransport $transport;
 
@@ -88,7 +99,20 @@ final class CompatibleCatalog
             if ($output === [] && $ref !== null) {
                 $output = $ref->outputModalities;
             }
-            if ($output !== [] ? !\in_array('text', $output, true) : \preg_match(self::NOT_CHAT, $id) === 1) {
+            // spec: packages/llm/BRIEF.md#каталог-совместимого-провайдера — a model of media stays with what it outputs
+            if ($output === []) {
+                if (\preg_match(self::SKIP, $id) === 1) {
+                    continue;
+                }
+                $media = self::mediaOf($id);
+                if ($media !== null) {
+                    $output = [$media];
+                }
+            } elseif (!\in_array('text', $output, true) && \array_intersect($output, self::MEDIA_OUTPUTS) === []) {
+                continue;
+            }
+            $writes = $output === [] || \in_array('text', $output, true);
+            if ($writes && \preg_match(self::SKIP, $id) === 1) {
                 continue;
             }
             $seen[$id] = true;
@@ -103,9 +127,9 @@ final class CompatibleCatalog
                 $context !== null && $context > 0 ? $context : ($ref->contextLength ?? self::UNKNOWN_WINDOW),
                 $prompt ?? $ref?->inputPricePerToken,
                 $completion ?? $ref?->outputPricePerToken,
-                $input !== [] ? $input : ($ref->inputModalities ?? ['text']),
-                ['text'],
-                $ref->supportedParameters ?? ['tools', 'tool_choice'],
+                $input !== [] ? $input : ($ref->inputModalities ?? ($output === ['transcription'] ? ['audio'] : ['text'])),
+                $writes ? ['text'] : $output,
+                $writes ? ($ref->supportedParameters ?? ['tools', 'tool_choice']) : [],
                 $maxOut !== null && $maxOut > 0 ? $maxOut : $ref?->maxCompletionTokens,
                 $prompt !== null ? self::price($pricing, 'input_cache_read') : $ref?->cacheReadPricePerToken,
                 $prompt !== null ? self::price($pricing, 'input_cache_write') : $ref?->cacheWritePricePerToken,
@@ -182,6 +206,18 @@ final class CompatibleCatalog
         $same = $bySlug[$slug] ?? [];
 
         return \count($same) === 1 ? $same[0] : null;
+    }
+
+    /** The output of a model of media by its id; null — a model that writes text. */
+    private static function mediaOf(string $id): ?string
+    {
+        foreach (self::MEDIA as $output => $pattern) {
+            if (\preg_match($pattern, $id) === 1) {
+                return $output;
+            }
+        }
+
+        return null;
     }
 
     /**
