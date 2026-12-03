@@ -40,5 +40,9 @@ final class MediaApisTest extends TestCase
         self::assertNull(MediaApis::imageFormat('zai'), 'z.ai gives a link only');
         self::assertSame('b64_json', MediaApis::imageFormat('deepinfra'));
         self::assertSame('b64_json', MediaApis::imageFormat('openai'));
+        self::assertSame('autumn', MediaApis::voice('groq', 'canopylabs/orpheus-v1-english'), 'Orpheus refuses a request without a voice');
+        self::assertSame('noura', MediaApis::voice('groq', 'canopylabs/orpheus-arabic-saudi'));
+        self::assertSame('alloy', MediaApis::voice('openai', 'gpt-4o-mini-tts'));
+        self::assertNull(MediaApis::voice('nope', 'x'));
     }
 }

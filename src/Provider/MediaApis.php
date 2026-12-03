@@ -82,6 +82,19 @@ final class MediaApis
         return self::SPEECH_FORMAT[$provider] ?? 'mp3';
     }
 
+    /**
+     * The voice when none is named: Groq Orpheus refuses a request without one (its voices differ by language), OpenAI
+     * takes alloy. Null — the model's own default.
+     */
+    public static function voice(string $provider, string $model): ?string
+    {
+        return match ($provider) {
+            'groq' => \str_contains($model, 'arabic') ? 'noura' : 'autumn',
+            'openai' => 'alloy',
+            default => null,
+        };
+    }
+
     /** The response_format of pictures to ask for; null — the provider gives a link and takes no such field. */
     public static function imageFormat(string $provider): ?string
     {
