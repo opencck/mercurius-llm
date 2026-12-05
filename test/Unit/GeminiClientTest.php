@@ -89,6 +89,20 @@ final class GeminiClientTest extends AsyncTestCase
         self::assertNull($response->usage->costUsd);
     }
 
+    public function testThoughtsCountedOnlyInTheTotalAreOutputAndReasoning(): void
+    {
+        // the compatible address leaves thoughts out of completion_tokens: 2 of the answer, 8053 of thinking in the total
+        $http = (new FakeHttp())->respond(200, '{"id":"c1","model":"gemini-3.5-flash","choices":[{"index":0,"finish_reason":"STOP",'
+            . '"message":{"role":"assistant","content":"16"}}],"usage":{"completion_tokens":2,"prompt_tokens":26,"total_tokens":8081}}');
+        $client = new GeminiClient($http->client(), 'AIza-secret');
+
+        $usage = $client->complete(new ChatRequest('gemini-3.5-flash', [Message::user('Primes?')], reasoningEffort: 'high'))->usage;
+
+        self::assertSame(26, $usage->inputTokens);
+        self::assertSame(8055, $usage->outputTokens);
+        self::assertSame(8053, $usage->reasoningTokens);
+    }
+
     public function testThinkingByFamily(): void
     {
         self::assertSame(['include_thoughts' => false, 'thinking_level' => 'low'], GeminiModel::thinking('gemini-3-pro-preview', 'medium'), '3 Pro has low and high');

@@ -104,7 +104,8 @@ Responses API), Anthropic Messages API, Claude в Amazon Bedrock, Gemini API и 
 Оба провайдера Google ходят на адрес, совместимый с Chat Completions, и делят диалект `Dialect::Gemini`. Родного
 клиента (`generateContent`, Interactions) в пакете нет: hermes ходит им по умолчанию, здесь выбран совместимый адрес,
 чтобы работали общий разбор потока и классификация ошибок. Проверено на подставных ответах по документации Google и
-коду hermes; ключом вживую не проверялось.
+коду hermes. Ключом вживую проверено 2026-12-05 (Gemini API): список моделей, ответ, петля из трёх инструментов на
+`gemini-flash-latest` и `gemini-3.5-flash` — подписи мышления возвращаются и принимаются.
 
 - **Адреса.** Gemini API — `https://generativelanguage.googleapis.com/v1beta/openai`, ключ в `Authorization: Bearer`.
   Vertex — `https://{хост}/v1beta1/projects/{проект}/locations/{регион}/endpoints/openapi`; хост без приставки у
@@ -114,6 +115,10 @@ Responses API), Anthropic Messages API, Claude в Amazon Bedrock, Gemini API и 
   задаётся кодом. Токен обновляется за пять минут до истечения; обмен один на всех ожидающих и не зависит от отмены
   вызвавшего. Ключ, подписанный JWT и токен в исключения не попадают; очередь ошибок OpenSSL сбрасывается непрочитанной.
   Учётные данные по умолчанию (ADC) не читаются.
+- **Расход мышления.** Совместимый адрес считает мысли только в `total_tokens`: `completion_tokens` — видимый ответ
+  (2026-12-05: 2 из 8081 при уровне `high`). Разница `total_tokens − prompt_tokens − completion_tokens` при пустом
+  `reasoning_tokens` прибавляется к выходу и показывается как мышление (`PayloadMapper::usage`), как у hermes в
+  родном адаптере. Иначе расход и цена занижены в разы.
 - **Подписи мышления.** Gemini 3 и новее подписывает вызов инструмента (`extra_content.google.thought_signature`) и
   без подписи в следующем запросе отвечает 400. Подпись хранится в `ToolCall::$signature`, читается из ответа и из
   потока и возвращается только в диалекте Gemini. Пустая подпись — не подпись. Вызов без подписи (сделан другим

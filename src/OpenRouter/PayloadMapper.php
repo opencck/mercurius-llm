@@ -195,13 +195,24 @@ final class PayloadMapper
         // Moonshot reports the cached part at the top of `usage` as well
         $cacheRead = self::count($promptDetails, 'cached_tokens') ?: self::count($usage, 'cached_tokens');
         $cacheWrite = self::count($promptDetails, 'cache_write_tokens');
+        $completion = self::count($usage, 'completion_tokens');
+        $reasoning = self::count($completionDetails, 'reasoning_tokens');
+        // spec: packages/llm/BRIEF.md#gemini-и-vertex — Gemini's compatible address counts thoughts only in the total:
+        //      what the total has beyond the prompt and the answer is thinking, billed as output
+        // ref: references/hermes-agent/agent/gemini_native_adapter.py@e96221f:L615-L633 — thoughts folded into
+        //      completion_tokens and shown as reasoning_tokens
+        $hidden = self::count($usage, 'total_tokens') - $prompt - $completion;
+        if ($reasoning === 0 && $hidden > 0) {
+            $completion += $hidden;
+            $reasoning = $hidden;
+        }
 
         return new Usage(
             \max(0, $prompt - $cacheRead - $cacheWrite),
-            self::count($usage, 'completion_tokens'),
+            $completion,
             $cacheRead,
             $cacheWrite,
-            self::count($completionDetails, 'reasoning_tokens'),
+            $reasoning,
             Json::float($usage, 'cost'),
         );
     }
