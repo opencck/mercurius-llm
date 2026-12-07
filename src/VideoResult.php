@@ -6,7 +6,7 @@ namespace Mercurius\Llm;
 
 /**
  * The video a video model made: the file, what it cost when the provider says, and what was asked of the model after
- * the request was fitted to what the model takes.
+ * the request was fitted to what the model takes. The file is in $bytes, or on the disk at $file.
  */
 final class VideoResult
 {
@@ -20,5 +20,7 @@ final class VideoResult
         public readonly ?int $duration = null,
         public readonly ?string $resolution = null,
         public readonly ?string $aspectRatio = null,
+        /** The file of the video on the disk when the client was given a folder: then $bytes is empty; the caller removes it. */
+        public readonly ?string $file = null,
     ) {}
 }

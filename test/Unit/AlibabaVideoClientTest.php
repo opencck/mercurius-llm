@@ -74,6 +74,53 @@ final class AlibabaVideoClientTest extends AsyncTestCase
         }
     }
 
+    /**
+     * spec: packages/llm/BRIEF.md#видео — a made video is not lost on a broken download: the link lives a day, it is
+     * taken again; with a folder the file goes to the disk, not into memory
+     */
+    public function testABrokenDownloadIsTakenAgainIntoAFile(): void
+    {
+        $broken = (static function (): \Generator {
+            yield 'MP4';
+            throw new \Amp\ByteStream\StreamException('the connection was reset');
+        })();
+        $http = (new FakeHttp())
+            ->respond(200, '{"output":{"task_status":"SUCCEEDED","task_id":"t-4","video_url":"https://x.oss-ap-southeast-1.aliyuncs.com/v.mp4"}}')
+            ->respond(200, $broken)
+            ->fail(new \Amp\Http\Client\SocketException('closed'))
+            ->respond(200, ['MP4', 'DATA']);
+        $dir = \sys_get_temp_dir() . '/alibaba-' . \bin2hex(\random_bytes(4));
+        \mkdir($dir);
+
+        $result = (new VideoClient($http->client(), 'sk-ali', self::BASE, pollEvery: 0, downloadDir: $dir))->generate(new VideoRequest('wan3.0-video', 'x'));
+
+        self::assertSame('', $result->bytes);
+        self::assertNotNull($result->file);
+        self::assertSame(\realpath($dir), \realpath(\dirname($result->file)));
+        self::assertSame('MP4DATA', \file_get_contents($result->file));
+        $left = \glob($dir . '/*');
+        self::assertCount(1, $left === false ? [] : $left, 'the broken tries leave no files');
+        \unlink($result->file);
+        \rmdir($dir);
+    }
+
+    public function testADownloadBrokenEveryTimeIsANetworkError(): void
+    {
+        $http = (new FakeHttp())
+            ->respond(200, '{"output":{"task_status":"SUCCEEDED","task_id":"t-5","video_url":"https://x.oss-ap-southeast-1.aliyuncs.com/v.mp4"}}')
+            ->fail(new \Amp\Http\Client\SocketException('closed'))
+            ->fail(new \Amp\Http\Client\SocketException('closed'))
+            ->fail(new \Amp\Http\Client\SocketException('closed'));
+
+        try {
+            (new VideoClient($http->client(), 'sk-ali', self::BASE, pollEvery: 0))->generate(new VideoRequest('wan3.0-video', 'x'));
+            self::fail('downloaded');
+        } catch (LlmException $e) {
+            self::assertSame(ErrorKind::Network, $e->kind);
+            self::assertCount(4, $http->requests, 'three tries of the link');
+        }
+    }
+
     public function testALinkOutsideAlibabaIsNotFollowedAndAnAddressOutsideIsRefused(): void
     {
         $http = (new FakeHttp())

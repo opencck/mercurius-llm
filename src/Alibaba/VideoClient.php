@@ -32,12 +32,16 @@ final class VideoClient
     private const SUBMIT = '/api/v1/services/aigc/video-generation/video-synthesis';
     private const FINAL = ['SUCCEEDED', 'FAILED', 'CANCELED', 'UNKNOWN'];
     private const RATIOS = ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'];
+    private const DOWNLOAD_TRIES = 3;
 
     private readonly string $origin;
 
     /**
      * @param string $baseUrl the address of the key: its scheme and host are taken (`…/compatible-mode/v1` works)
      * @param float $pollEvery seconds between the questions about a task (Alibaba advises about 15)
+     * @param int $maxVideoBytes the largest video taken into memory
+     * @param ?string $downloadDir a folder for the file of the video: it goes there by the stream, not into memory, up to
+     *        $maxFileBytes; the file is the caller's to remove
      */
     public function __construct(
         private readonly HttpClient $http,
@@ -48,6 +52,8 @@ final class VideoClient
         private readonly float $pollEvery = 15.0,
         private readonly float $deadline = 900.0,
         private readonly int $maxVideoBytes = 30 * 1024 * 1024,
+        private readonly ?string $downloadDir = null,
+        private readonly int $maxFileBytes = 2 * 1024 * 1024 * 1024,
     ) {
         $parts = \parse_url($baseUrl);
         $host = \is_array($parts) ? \strtolower($parts['host'] ?? '') : '';
@@ -86,7 +92,7 @@ final class VideoClient
             $code = Json::string($output, 'code') ?? '';
             throw new LlmException(self::kind($code, 400), \sprintf('Alibaba: the video task ended %s: %s %s', $status, $code, \mb_substr(Json::string($output, 'message') ?? '', 0, 300)));
         }
-        $bytes = $this->download(Json::string($output, 'video_url') ?? '', $cancellation);
+        [$bytes, $file] = $this->download(Json::string($output, 'video_url') ?? '', $cancellation);
         $usage = Json::object($task, 'usage');
         $sr = Json::int($usage, 'SR');
         /** @var mixed $asked */
@@ -101,6 +107,7 @@ final class VideoClient
             Json::int($usage, 'output_video_duration') ?? Json::int($usage, 'duration') ?? (\is_int($asked) ? $asked : null),
             $sr !== null ? $sr . 'p' : null,
             Json::string($usage, 'ratio'),
+            $file,
         );
     }
 
@@ -178,32 +185,99 @@ final class VideoClient
         return $data;
     }
 
-    /** The file of the link of a finished task: HTTPS on aliyuncs.com, without the key. */
-    private function download(string $url, ?Cancellation $cancellation): string
+    /**
+     * The file of the link of a finished task: HTTPS on aliyuncs.com, without the key. The video is made and paid for by
+     * then, and the link lives a day: a broken download is tried again, not given up.
+     *
+     * spec: packages/llm/BRIEF.md#видео — the link is taken up to three times; with a folder the file goes to the disk
+     * ref: references/hermes-agent/plugins/video_gen/xai/__init__.py@e96221fa:L287-L296 — hermes gives back the link
+     *      and downloads nothing; here the file is taken, so its tries are ours
+     *
+     * @return array{string, ?string} the bytes, or '' and the path of the file in the folder
+     */
+    private function download(string $url, ?Cancellation $cancellation): array
     {
         $parts = \parse_url($url);
         $host = \is_array($parts) ? \strtolower($parts['host'] ?? '') : '';
         if (!\is_array($parts) || ($parts['scheme'] ?? '') !== 'https' || isset($parts['user']) || !self::alibaba($host)) {
             throw new LlmException(ErrorKind::Unknown, 'Alibaba: the task gave no link to a video on aliyuncs.com');
         }
+        $last = new LlmException(ErrorKind::Network, 'Alibaba: the video was not downloaded');
+        for ($try = 1; $try <= self::DOWNLOAD_TRIES; $try++) {
+            if ($try > 1 && $this->pollEvery > 0) {
+                delay(\min(5.0, $this->pollEvery), cancellation: $cancellation);
+            }
+            try {
+                return $this->downloadOnce($url, $cancellation);
+            } catch (LlmException $e) {
+                if ($e->kind !== ErrorKind::Network) {
+                    throw $e;
+                }
+                $last = $e;
+            }
+        }
+        throw $last;
+    }
+
+    /** @return array{string, ?string} */
+    private function downloadOnce(string $url, ?Cancellation $cancellation): array
+    {
+        $limit = $this->downloadDir === null ? $this->maxVideoBytes : $this->maxFileBytes;
         $request = new Request($url, 'GET');
-        $request->setTransferTimeout(600);
-        $request->setBodySizeLimit($this->maxVideoBytes);
+        // a slow link of a big file: the whole transfer may be long, a pause of a minute is not
+        $request->setTransferTimeout($this->downloadDir === null ? 600 : 3600);
+        $request->setInactivityTimeout(60);
+        $request->setBodySizeLimit($limit);
+        $file = null;
+        if ($this->downloadDir !== null) {
+            $file = \tempnam($this->downloadDir, 'video-');
+            if ($file === false) {
+                throw new LlmException(ErrorKind::Unknown, 'Alibaba: no room for the file of the video');
+            }
+        }
+        $kept = false;
         try {
             $response = $this->http->request($request, $cancellation);
-            $bytes = $response->getBody()->buffer($cancellation, $this->maxVideoBytes);
+            $status = $response->getStatus();
+            if ($status !== 200) {
+                $response->getBody()->close();
+                throw new LlmException($status >= 500 ? ErrorKind::Network : ErrorKind::Unknown, \sprintf('Alibaba: the video was not downloaded (HTTP %d)', $status));
+            }
+            if ($file === null) {
+                $bytes = $response->getBody()->buffer($cancellation, $limit);
+                if ($bytes === '') {
+                    throw new LlmException(ErrorKind::Unknown, 'Alibaba: the video was not downloaded (empty)');
+                }
+                return [$bytes, null];
+            }
+            $handle = \fopen($file, 'wb');
+            if ($handle === false) {
+                throw new LlmException(ErrorKind::Unknown, 'Alibaba: no room for the file of the video');
+            }
+            $out = new \Amp\ByteStream\WritableResourceStream($handle);
+            try {
+                \Amp\ByteStream\pipe($response->getBody(), $out, $cancellation);
+            } finally {
+                $out->close();
+            }
+            if ((int) \filesize($file) === 0) {
+                throw new LlmException(ErrorKind::Unknown, 'Alibaba: the video was not downloaded (empty)');
+            }
+            $kept = true;
+            return ['', $file];
+        } catch (LlmException $e) {
+            throw $e;
         } catch (\Amp\CancelledException $e) {
             throw $e;
         } catch (\Amp\ByteStream\BufferException | \Amp\Http\Client\ParseException) {
-            throw new LlmException(ErrorKind::Unknown, \sprintf('Alibaba: the video is larger than %d MB', \intdiv($this->maxVideoBytes, 1024 * 1024)));
+            throw new LlmException(ErrorKind::Unknown, \sprintf('Alibaba: the video is larger than %d MB', \intdiv($limit, 1024 * 1024)));
         } catch (\Throwable $e) {
             throw new LlmException(ErrorKind::Network, 'Alibaba: the video was not downloaded: ' . (new \ReflectionClass($e))->getShortName());
+        } finally {
+            if ($file !== null && !$kept) {
+                @\unlink($file);
+            }
         }
-        if ($response->getStatus() !== 200 || $bytes === '') {
-            throw new LlmException(ErrorKind::Unknown, \sprintf('Alibaba: the video was not downloaded (HTTP %d)', $response->getStatus()));
-        }
-
-        return $bytes;
     }
 
     private static function alibaba(string $host): bool
