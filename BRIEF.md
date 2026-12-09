@@ -189,7 +189,7 @@ Responses API), Anthropic Messages API, Claude в Amazon Bedrock, Gemini API и 
   `kimi-coding-cn`) названы в `regional()`;
 - имена Hermes и models.dev — псевдонимы (`canonical()`: `chatgpt` → `codex`, `xai-oauth` → `grok`, `ai-gateway` →
   `vercel`), регистр и подчёркивание вместо дефиса не важны. Псевдонима нет, где слово у нас значит другое: `grok`
-  и `qwen` у Hermes — ключ API, здесь — подписки;
+  и `qwen` у Hermes — ключ провайдера, здесь — подписки;
 - служебные слова других агентов (`custom`, `local`, `auto`, `main`, `moa`) заняты и провайдерами не становятся;
   `takenWords()` — всё занятое, чтобы свой адрес владельца агента или MCP не взяли чужое имя.
 
@@ -267,7 +267,7 @@ GMI и Alibaba: поток, вызов инструмента со вложен�
 себя. Усилие — только моделям из списка Hermes (`grok-3-mini`, `grok-4.20-multi-agent`, `grok-4.3`, `grok-4.5`,
 `grok-4.6`): у 4.6 до `xhigh`, у прочих до `high`; `none` не шлётся. Ключ кеша беседы — в теле
 (`prompt_cache_key`), где его читает xAI; заголовок `x-grok-conv-id` не шлётся: заголовка на запрос в транспорте нет.
-`ResponsesClient::grok()` — тот же API по подписке SuperGrok: вместо ключа — токен входа, который берётся у
+`ResponsesClient::grok()` — тот же API по подписке SuperGrok: вместо ключа провайдера — токен доступа, который берётся у
 замыкания при каждом запросе. 403 с кодом лимита расходов команды (`personal-team-blocked:spending-limit`) —
 `insufficient_credits`, как у Hermes.
 
@@ -279,7 +279,7 @@ GMI и Alibaba: поток, вызов инструмента со вложен�
   `Authorization: Bearer` (не `x-api-key`), аргументы инструментов потоком не запрашиваются (MiniMax отвечает
   ошибкой на такой запрос с инструментами). Подписанные блоки мышления MiniMax в историю не возвращаются — как у
   Claude; примет ли MiniMax историю без них, покажет проверка ключом. Список моделей — статический (Hermes).
-- **MiniMax Coding Plan** (`minimaxPlan()`): тот же адрес MiniMax, вместо ключа — токен входа, который берётся у
+- **MiniMax Coding Plan** (`minimaxPlan()`): тот же адрес MiniMax, вместо ключа провайдера — токен доступа, который берётся у
   замыкания при каждом запросе.
 - **Tencent TokenPlan** (`tencent-tokenplan`): `https://api.lkeap.cloud.tencent.com/plan/anthropic/v1`, ключ в
   `x-api-key`; статический список.
