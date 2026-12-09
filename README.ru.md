@@ -4,7 +4,7 @@
 
 Единый интерфейс вызова больших языковых моделей: сообщения, инструменты, потоковый ответ, учёт токенов и стоимости, ошибки и повторы. Адаптеры: OpenRouter, OpenAI API (Chat Completions и Responses), Anthropic Messages API, Claude в Amazon Bedrock, Gemini API и Gemini в Google Cloud (Vertex), Kimi Platform и подписка Kimi Code, совместимые с OpenAI провайдеры из списка Hermes (DeepSeek, Z.AI, Alibaba, Groq, GMI, NVIDIA и другие), xAI, MiniMax; другие провайдеры добавляются адаптерами без изменения интерфейса.
 
-Часть проекта [Меркурий (Mercurius)](https://github.com/opencck/mercurius) — автономного персонального агента. Компонент не зависит от приложения Меркурия и может использоваться отдельно.
+Часть проекта [Меркуриус (Меркурий, Mercurius)](https://github.com/opencck/mercurius) — автономного персонального агента. Компонент не зависит от приложения Меркуриуса и может использоваться отдельно.
 
 **Статус:** ранняя разработка.
 

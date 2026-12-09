@@ -5,7 +5,7 @@
 Responses API), Anthropic Messages API, Claude в Amazon Bedrock, Gemini API и Gemini в Google Cloud (Vertex), Kimi,
 совместимые с Chat Completions провайдеры по профилям Hermes (DeepSeek, Z.AI, Alibaba, Groq и др.), xAI, MiniMax;
 таблица имён провайдеров и способов оплаты; каталоги моделей этих провайдеров; генерация картинок
-через OpenRouter. Компонент — часть Меркурия (`opencck/mercurius`), подключается сабмодулем в `packages/llm/` и не зависит
+через OpenRouter. Компонент — часть Меркуриуса (`opencck/mercurius`), подключается сабмодулем в `packages/llm/` и не зависит
 от приложения: годится любому PHP-приложению на цикле событий Revolt.
 
 ## Назначение и границы
@@ -64,7 +64,7 @@ Responses API), Anthropic Messages API, Claude в Amazon Bedrock, Gemini API и 
 
 ## Решения
 
-- **Один интерфейс на все API.** Ядро Меркурия знает только `LlmClient`; новый провайдер — новый адаптер без правки
+- **Один интерфейс на все API.** Ядро Меркуриуса знает только `LlmClient`; новый провайдер — новый адаптер без правки
   ядра (обязательная абстракция модели).
 - **Ошибки типизированы по виду, а не по провайдеру.** Повтор, каскад и запасная модель решаются по `ErrorKind`
   одинаково для всех адаптеров.
@@ -380,7 +380,7 @@ Chat Completions: 429 с `error.resets_at` несёт `resetsAt` и не пов�
   pull request в `master`, изменения только в `*.md` не запускают, `cancel-in-progress`, кеш Composer и анализаторов,
   10 минут; без сети и секретов — группа `integration` в CI не входит.
 
-## Связь с Меркурием
+## Связь с Меркуриусом
 
 - [Абстракции, обязательные с начала](../../brief/requirements.md#абстракции-обязательные-с-начала) — зачем единый интерфейс модели.
 - [Стек](../../brief/requirements.md#стек) — сеть к модели через VLESS.
