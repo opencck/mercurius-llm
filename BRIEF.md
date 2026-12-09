@@ -28,7 +28,7 @@ Responses API), Anthropic Messages API, Claude в Amazon Bedrock, Gemini API и 
 - провайдер `codex:` (подписка ChatGPT): `CodexClient`, `CodexCatalog`, `CodexAccount` лежат в
   `src/Infrastructure/Llm/ChatGpt/` приложения, потому что им нужны хранилище секретов и вход владельца агента.
 
-## Устройство
+## Как устроено
 
 | Класс / каталог | Что делает |
 |-----------------|------------|
