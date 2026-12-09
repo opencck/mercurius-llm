@@ -23,7 +23,7 @@ final class Message
      * @param list<MediaPart> $media
      */
     public function __construct(
-        public readonly Role $role,
+        public readonly MessageRole $role,
         public readonly string $content = '',
         array $toolCalls = [],
         public readonly ?string $toolCallId = null,
@@ -36,20 +36,20 @@ final class Message
          */
         public readonly string $reasoning = '',
     ) {
-        if ($reasoning !== '' && $role !== Role::Assistant) {
+        if ($reasoning !== '' && $role !== MessageRole::Assistant) {
             throw new \InvalidArgumentException('Only assistant messages may carry reasoning');
         }
-        if ($media !== [] && $role !== Role::User) {
+        if ($media !== [] && $role !== MessageRole::User) {
             throw new \InvalidArgumentException('Only user messages may carry images and videos');
         }
         $this->media = $media;
-        if ($toolCalls !== [] && $role !== Role::Assistant) {
+        if ($toolCalls !== [] && $role !== MessageRole::Assistant) {
             throw new \InvalidArgumentException('Only assistant messages may contain tool calls');
         }
-        if ($role === Role::Tool && ($toolCallId === null || $toolCallId === '')) {
+        if ($role === MessageRole::Tool && ($toolCallId === null || $toolCallId === '')) {
             throw new \InvalidArgumentException('A tool message requires a tool call id');
         }
-        if ($role !== Role::Tool && $toolCallId !== null) {
+        if ($role !== MessageRole::Tool && $toolCallId !== null) {
             throw new \InvalidArgumentException('Only tool messages may reference a tool call id');
         }
         $this->toolCalls = $toolCalls;
@@ -65,7 +65,7 @@ final class Message
 
     public static function system(string $content): self
     {
-        return new self(Role::System, $content);
+        return new self(MessageRole::System, $content);
     }
 
     /**
@@ -73,7 +73,7 @@ final class Message
      */
     public static function user(string $content, array $media = []): self
     {
-        return new self(Role::User, $content, media: $media);
+        return new self(MessageRole::User, $content, media: $media);
     }
 
     /**
@@ -82,7 +82,7 @@ final class Message
      */
     public static function assistant(string $content, array $toolCalls = [], string $reasoning = ''): self
     {
-        return new self(Role::Assistant, $content, $toolCalls, reasoning: $reasoning);
+        return new self(MessageRole::Assistant, $content, $toolCalls, reasoning: $reasoning);
     }
 
     /**
@@ -90,6 +90,6 @@ final class Message
      */
     public static function toolResult(string $toolCallId, string $content): self
     {
-        return new self(Role::Tool, $content, [], $toolCallId);
+        return new self(MessageRole::Tool, $content, [], $toolCallId);
     }
 }

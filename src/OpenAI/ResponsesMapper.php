@@ -13,7 +13,7 @@ use Mercurius\Llm\LlmException;
 use Mercurius\Llm\MediaPart;
 use Mercurius\Llm\OpenRouter\ErrorClassifier;
 use Mercurius\Llm\OpenRouter\Json;
-use Mercurius\Llm\Role;
+use Mercurius\Llm\MessageRole;
 use Mercurius\Llm\ToolCall;
 use Mercurius\Llm\Usage;
 
@@ -39,10 +39,10 @@ final class ResponsesMapper
         $input = [];
         foreach ($request->messages as $message) {
             switch ($message->role) {
-                case Role::System:
+                case MessageRole::System:
                     $instructions[] = $message->content;
                     break;
-                case Role::User:
+                case MessageRole::User:
                     $parts = $message->content === '' ? [] : [['type' => 'input_text', 'text' => $message->content]];
                     foreach ($message->media as $part) {
                         if ($part->kind !== MediaPart::IMAGE) {
@@ -52,7 +52,7 @@ final class ResponsesMapper
                     }
                     $input[] = ['type' => 'message', 'role' => 'user', 'content' => $parts === [] ? [['type' => 'input_text', 'text' => '']] : $parts];
                     break;
-                case Role::Assistant:
+                case MessageRole::Assistant:
                     if ($message->content !== '') {
                         $input[] = ['type' => 'message', 'role' => 'assistant', 'content' => [['type' => 'output_text', 'text' => $message->content]]];
                     }
@@ -60,7 +60,7 @@ final class ResponsesMapper
                         $input[] = ['type' => 'function_call', 'call_id' => $call->id, 'name' => $call->name, 'arguments' => $call->argumentsJson === '' ? '{}' : $call->argumentsJson];
                     }
                     break;
-                case Role::Tool:
+                case MessageRole::Tool:
                     $input[] = ['type' => 'function_call_output', 'call_id' => $message->toolCallId ?? '', 'output' => $message->content];
                     break;
             }

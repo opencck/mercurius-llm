@@ -12,7 +12,7 @@ use Mercurius\Llm\LlmException;
 use Mercurius\Llm\MediaPart;
 use Mercurius\Llm\Message;
 use Mercurius\Llm\OpenRouter\Json;
-use Mercurius\Llm\Role;
+use Mercurius\Llm\MessageRole;
 use Mercurius\Llm\ToolCall;
 use Mercurius\Llm\Usage;
 
@@ -49,13 +49,13 @@ final class MessagesMapper
         /** @var list<array{role: 'user'|'assistant', content: list<array<string, mixed>>}> $turns */
         $turns = [];
         foreach ($request->messages as $message) {
-            if ($message->role === Role::System) {
+            if ($message->role === MessageRole::System) {
                 $system[] = self::cached(['type' => 'text', 'text' => $message->content], $message->cacheMark);
                 continue;
             }
             [$role, $blocks] = match ($message->role) {
-                Role::Assistant => ['assistant', self::assistantBlocks($message)],
-                Role::Tool => ['user', [[
+                MessageRole::Assistant => ['assistant', self::assistantBlocks($message)],
+                MessageRole::Tool => ['user', [[
                     'type' => 'tool_result',
                     'tool_use_id' => $message->toolCallId ?? '',
                     'content' => \trim($message->content) === '' ? '(no output)' : $message->content,

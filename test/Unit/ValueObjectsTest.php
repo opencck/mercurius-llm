@@ -7,7 +7,7 @@ namespace Mercurius\Llm\Test\Unit;
 use Mercurius\Llm\ChatRequest;
 use Mercurius\Llm\FinishReason;
 use Mercurius\Llm\Message;
-use Mercurius\Llm\Role;
+use Mercurius\Llm\MessageRole;
 use Mercurius\Llm\ToolCall;
 use Mercurius\Llm\ToolDefinition;
 use Mercurius\Llm\Usage;
@@ -17,30 +17,30 @@ final class ValueObjectsTest extends TestCase
 {
     public function testMessageConstructors(): void
     {
-        self::assertSame(Role::System, Message::system('s')->role);
-        self::assertSame(Role::User, Message::user('u')->role);
+        self::assertSame(MessageRole::System, Message::system('s')->role);
+        self::assertSame(MessageRole::User, Message::user('u')->role);
 
         $call = new ToolCall('c1', 'f', '{}');
         $assistant = Message::assistant('', [$call]);
-        self::assertSame(Role::Assistant, $assistant->role);
+        self::assertSame(MessageRole::Assistant, $assistant->role);
         self::assertSame('', $assistant->content);
         self::assertSame([$call], $assistant->toolCalls);
 
         $result = Message::toolResult('c1', 'done');
-        self::assertSame(Role::Tool, $result->role);
+        self::assertSame(MessageRole::Tool, $result->role);
         self::assertSame('c1', $result->toolCallId);
     }
 
     public function testToolCallsOnlyForAssistant(): void
     {
         $this->expectException(\InvalidArgumentException::class);
-        new Message(Role::User, 'x', [new ToolCall('c', 'f')]);
+        new Message(MessageRole::User, 'x', [new ToolCall('c', 'f')]);
     }
 
     public function testToolMessageNeedsId(): void
     {
         $this->expectException(\InvalidArgumentException::class);
-        new Message(Role::Tool, 'x');
+        new Message(MessageRole::Tool, 'x');
     }
 
     public function testToolCallArguments(): void

@@ -16,7 +16,7 @@ use Mercurius\Llm\MediaPart;
 use Mercurius\Llm\Message;
 use Mercurius\Llm\Moonshot\MoonshotModel;
 use Mercurius\Llm\Moonshot\ToolSchema as MoonshotSchema;
-use Mercurius\Llm\Role;
+use Mercurius\Llm\MessageRole;
 use Mercurius\Llm\ToolCall;
 use Mercurius\Llm\ToolDefinition;
 use Mercurius\Llm\Usage;
@@ -245,7 +245,7 @@ final class PayloadMapper
     {
         $out = ['role' => $message->role->value];
         switch ($message->role) {
-            case Role::Assistant:
+            case MessageRole::Assistant:
                 $out['content'] = $message->content === '' && $message->toolCalls !== [] ? null : $message->content;
                 if ($carrier !== null && $carrier !== Wire::CARRIER_NONE) {
                     // ref: references/hermes-agent/agent/message_sanitization.py@e96221fa:L705-L712 — a space, never an
@@ -293,7 +293,7 @@ final class PayloadMapper
                     }
                 }
                 break;
-            case Role::Tool:
+            case MessageRole::Tool:
                 $out['tool_call_id'] = $message->toolCallId;
                 $out['content'] = $message->content;
                 break;

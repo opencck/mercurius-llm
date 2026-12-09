@@ -16,7 +16,7 @@ use Mercurius\Llm\ModelCatalog\CompatibleCatalog;
 use Mercurius\Llm\ModelCatalog\ModelInfo;
 use Mercurius\Llm\Provider\Billing;
 use Mercurius\Llm\Provider\Providers;
-use Mercurius\Llm\Role;
+use Mercurius\Llm\MessageRole;
 use Mercurius\Llm\Test\Support\FakeHttp;
 use Mercurius\Llm\ToolCall;
 
@@ -116,7 +116,7 @@ final class CompatibleClientTest extends AsyncTestCase
     {
         $history = [
             Message::user('Hi'),
-            new Message(Role::Assistant, '', [new ToolCall('c1', 'f', '{}')], reasoning: 'why'),
+            new Message(MessageRole::Assistant, '', [new ToolCall('c1', 'f', '{}')], reasoning: 'why'),
             Message::toolResult('c1', 'ok'),
         ];
         $body = self::payload('groq', 'qwen/qwen3.8-27b', 'high', $history, temperature: 0.4);
@@ -132,7 +132,7 @@ final class CompatibleClientTest extends AsyncTestCase
     {
         $history = [
             Message::user('Hi'),
-            new Message(Role::Assistant, '', [new ToolCall('c1', 'f', '{}')]),
+            new Message(MessageRole::Assistant, '', [new ToolCall('c1', 'f', '{}')]),
             Message::toolResult('c1', 'ok'),
         ];
         $body = self::payload('deepseek', 'deepseek-v4-pro', 'xhigh', $history);
@@ -206,9 +206,9 @@ final class CompatibleClientTest extends AsyncTestCase
     {
         $body = self::payload('xiaomi', 'mimo-v2.6-pro', null, [
             Message::user('Hi'),
-            new Message(Role::Assistant, 'text', [new ToolCall('c1', 'f', '{}')], reasoning: 'mine'),
+            new Message(MessageRole::Assistant, 'text', [new ToolCall('c1', 'f', '{}')], reasoning: 'mine'),
             Message::toolResult('c1', 'ok'),
-            new Message(Role::Assistant, '', [new ToolCall('c2', 'f', '{}')]),
+            new Message(MessageRole::Assistant, '', [new ToolCall('c2', 'f', '{}')]),
             Message::toolResult('c2', 'ok'),
         ]);
         self::assertSame('mine', self::arrayAt($body, 'messages', 1)['reasoning_content']);
