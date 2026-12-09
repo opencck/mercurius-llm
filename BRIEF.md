@@ -23,7 +23,7 @@ Responses API), Anthropic Messages API, Claude в Amazon Bedrock, Gemini API и 
 - выбор сети: пакет принимает любой `Amp\Http\Client\HttpClient`, а VLESS или прокси подставляет приложение
   (пакет `connectors`);
 - ссылки моделей с приставкой провайдера (`openrouter:`, `openai:`, `anthropic:`, `gemini:` и т. д.), профили
-  провайдеров, роли моделей, выбор по профилю задачи, каскад, бюджет запуска;
+  провайдеров, роли моделей, выбор по профилю части, каскад, бюджет запуска;
 - запись расхода (`llm_calls`), хранение каталога (`model_catalog`), трассы;
 - провайдер `codex:` (подписка ChatGPT): `CodexClient`, `CodexCatalog`, `CodexAccount` лежат в
   `src/Infrastructure/Llm/ChatGpt/` приложения, потому что им нужны хранилище секретов и вход владельца агента.
