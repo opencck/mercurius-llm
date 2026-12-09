@@ -25,7 +25,7 @@ Responses API), Anthropic Messages API, Claude в Amazon Bedrock, Gemini API и 
 - ссылки моделей с приставкой провайдера (`openrouter:`, `openai:`, `anthropic:`, `gemini:` и т. д.), профили
   провайдеров, роли моделей, выбор по профилю части, каскад, бюджет запуска;
 - запись расхода (`llm_calls`), хранение каталога (`model_catalog`), трассы;
-- провайдер `codex:` (подписка ChatGPT): `CodexClient`, `CodexCatalog`, `CodexAccount` лежат в
+- провайдер `codex:` (подписка ChatGPT): `CodexClient`, `CodexCatalog`, `CodexSubscription` лежат в
   `src/Infrastructure/Llm/ChatGpt/` приложения, потому что им нужны хранилище секретов и вход владельца агента.
 
 ## Как устроено
@@ -34,7 +34,7 @@ Responses API), Anthropic Messages API, Claude в Amazon Bedrock, Gemini API и 
 |-----------------|------------|
 | `LlmClient` | `complete(ChatRequest, ?Cancellation): ChatResponse` и `stream(...)`: события потока `StreamEvent` |
 | `ChatRequest` | Неизменяемый запрос: модель, сообщения, инструменты, `maxTokens`, `temperature`, `reasoningEffort`, `extra`; методы `with*()` |
-| `Message`, `Role`, `MediaPart` | Сообщение (`system()`, `user()` с картинками и видео, `assistant()`, `toolResult()`, метка кеша `cached()`); вложение `image()`/`video()` с `dataUrl()` |
+| `Message`, `MessageRole`, `MediaPart` | Сообщение и роль сообщения (`system()`, `user()` с картинками и видео, `assistant()`, `toolResult()`, метка кеша `cached()`); вложение `image()`/`video()` с `dataUrl()` |
 | `ToolDefinition`, `ToolCall` | Инструмент с JSON Schema; вызов модели с исходной строкой аргументов, `arguments()` и подписью провайдера `signature` |
 | `ChatResponse`, `FinishReason` | Текст, вызовы инструментов, причина завершения, `Usage`, фактическая модель, id у провайдера, рассуждение; `toMessage()` |
 | `Usage` | Токены по корзинам (вход без кеша, выход, чтение и запись кеша, рассуждение) и `costUsd`; `plus()`, `totalTokens()` |
@@ -96,7 +96,7 @@ Responses API), Anthropic Messages API, Claude в Amazon Bedrock, Gemini API и 
   профилю, поэтому модели без записи там не попадают в каталог.
 - **Стоимость — только от провайдера:** OpenAI и Anthropic её не сообщают, `costUsd` — null, оценку делает
   приложение по `ModelInfo::estimateCost()`.
-- **Отличия от hermes отмечены ссылками `ref:`** в коде (слияние ролей Anthropic, классификатор ошибок, метки кеша,
+- **Отличия от hermes отмечены ссылками `ref:`** в коде (слияние ролей сообщений Anthropic, классификатор ошибок, метки кеша,
   Responses API).
 
 ## Gemini и Vertex
@@ -286,12 +286,12 @@ GMI и Alibaba: поток, вызов инструмента со вложен�
 
 ## GitHub Copilot
 
-`ModelCatalog/CopilotCatalog::parse()` — модели аккаунта Copilot из ответа `GET /models` его API, по плагину
+`ModelCatalog/CopilotCatalog::parse()` — модели подписки Copilot из ответа `GET /models` его API, по плагину
 `github-copilot` Hermes: только модели чата (`capabilities.type: chat`, конечная точка чата, не скрыты из выбора),
 окно — `max_context_window_tokens`, иначе `max_prompt_tokens`; картинки — `supports.vision`, инструменты —
 `supports.tool_calls`; цена 0 (платит план). Если скрыты все модели (`model_picker_enabled: false` у каждой — так
-отвечает аккаунт Copilot Free), список читается без этого флага, как у Hermes; модель с `policy.state: disabled`
-аккаунт не включил — её нет в списке (Hermes её оставляет, вызов упал бы). Модель, которую план всё же отвергает
+отвечает подписка Copilot Free), список читается без этого флага, как у Hermes; модель с `policy.state: disabled`
+в подписке не включена — её нет в списке (Hermes её оставляет, вызов упал бы). Модель, которую план всё же отвергает
 ответом 400 «The requested model is not supported» (`model_not_supported`), — вне плана:
 `LlmException::modelOutsidePlan()` (у Hermes эти слова — признак устаревшего токена). Вход, обмен токена и запросы — в приложении
 ([GitHub Copilot](../../brief/models.md#github-copilot)): им нужны хранилище секретов и вход владельца агента; запросы идут
