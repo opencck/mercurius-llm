@@ -83,7 +83,7 @@ final class OpenAIMediaTest extends AsyncTestCase
         self::assertSame('https://api.x.ai/v1/images/generations', (string) $http->requests[0]->getUri());
         self::assertSame(['model' => 'grok-imagine-image', 'prompt' => 'a cat', 'n' => 1, 'response_format' => 'b64_json'], \json_decode($http->bodies[0], true));
         self::assertSame('PNG1', $result->images[0]->bytes);
-        self::assertSame([12, 4160], [$result->usage->promptTokens(), $result->usage->outputTokens], 'the tokens of the answer count against the limits of a neighbour');
+        self::assertSame([12, 4160], [$result->usage->promptTokens(), $result->usage->outputTokens], 'the tokens of the answer count against the limits of a peer');
 
         $http = (new FakeHttp())->respond(200, \json_encode(['data' => [['url' => 'https://cdn.example/x.jpg']]], \JSON_THROW_ON_ERROR));
         $links = (new FakeHttp())->respond(200, 'JPEGDATA', ['content-type' => 'image/jpeg']);
