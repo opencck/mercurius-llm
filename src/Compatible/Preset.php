@@ -25,6 +25,12 @@ final class Preset
      * @param list<non-empty-string> $staticModels the models when there is no list, or the list refuses the key
      * @param ?non-empty-string $referenceAuthor the author of a bare id in the OpenRouter catalog (`deepseek` for
      *        `deepseek-v4-pro`)
+     * @param ?non-empty-string $skipPattern ids of the list no category takes, when the list says nothing of what a
+     *        model does (detectors, solvers, translation)
+     * @param ?non-empty-string $referenceTrim the end of an id the OpenRouter catalog leaves out (a size:
+     *        `-120b-a12b`)
+     * @param array<non-empty-string, string> $headers headers the provider wants besides the name of the agent; they
+     *        go to the addresses of the preset only
      */
     public function __construct(
         public readonly string $name,
@@ -36,6 +42,9 @@ final class Preset
         public readonly ?string $modelsPath = '/models',
         public readonly array $staticModels = [],
         public readonly ?string $referenceAuthor = null,
+        public readonly ?string $skipPattern = null,
+        public readonly ?string $referenceTrim = null,
+        public readonly array $headers = [],
     ) {
         if ($urls === []) {
             throw new \InvalidArgumentException('A preset needs an address');

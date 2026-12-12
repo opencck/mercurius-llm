@@ -36,6 +36,9 @@ final class ErrorClassifier
         'total message size',
         'model token limit',
         'token length too long',
+        // ref: references/hermes-agent/agent/error_classifier.py@e96221fa:L256-L261 — NVIDIA NIM caps the whole body
+        //      with a 400 instead of a 413
+        'payload is below',
     ];
 
     // ref: docs/kimi-platform-errors.md:L30 (fetched 2026-11-28) — the safety review of Kimi
@@ -282,7 +285,19 @@ final class ErrorClassifier
         if (\array_is_list($decoded) && $decoded !== []) {
             $decoded = Json::object($decoded, 0);
         }
-        return Json::string(Json::object($decoded, 'error'), 'message') ?? Json::string($decoded, 'error');
+        $message = Json::string(Json::object($decoded, 'error'), 'message') ?? Json::string($decoded, 'error');
+        if ($message !== null) {
+            return $message;
+        }
+        // ref: docs/nvidia-nim-chat-nemotron-3-5-super-vl.md:L254-L296, L999-L1023 (fetched 2026-12-12) — a gateway
+        //      answers with `{message, type, code}` or with problem details `{title, status, detail}`; a validator
+        //      behind it — with `{detail: [{msg}]}`
+        $detail = Json::string($decoded, 'message') ?? Json::string($decoded, 'detail');
+        if ($detail === null && \is_array($decoded['detail'] ?? null)) {
+            $detail = Json::string(Json::object(Json::object($decoded, 'detail'), 0), 'msg');
+        }
+
+        return $detail ?? Json::string($decoded, 'title');
     }
 
     private static function format(?int $status, string $message): string

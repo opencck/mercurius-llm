@@ -58,7 +58,7 @@ final class Providers
         'nous' => ['Nous Portal', Billing::Metered, ['nous-portal', 'nousresearch']],
         'vercel' => ['Vercel AI Gateway', Billing::Metered, ['ai-gateway', 'vercel-ai-gateway']],
         'kilocode' => ['Kilo Code', Billing::Metered, ['kilo', 'kilo-code']],
-        'nvidia' => ['NVIDIA NIM', Billing::Metered, ['nvidia-nim', 'nim']],
+        'nvidia' => ['NVIDIA NIM', Billing::Metered, ['nvidia-nim', 'nim', 'build-nvidia', 'nemotron']],
         'huggingface' => ['Hugging Face', Billing::Metered, ['hf']],
         'fireworks' => ['Fireworks AI', Billing::Metered, ['fireworks-ai']],
         'deepinfra' => ['DeepInfra', Billing::Metered, []],

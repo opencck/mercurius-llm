@@ -43,6 +43,8 @@ final class Wire
      * @param int $reasoningFloor the reasoning is billed against the ceiling: a smaller ceiling is raised to this
      * @param (\Closure(string, ?string): array<string, mixed>)|null $extras builds the reasoning fields itself from the
      *        model and the requested effort; the generic effort is then not sent
+     * @param ?float $rateLimitWait seconds a model stays closed after a 429 that names no time: the error carries
+     *        them, so a retry does not come at once and the caller may go to another model
      */
     public function __construct(
         public readonly string $carrier = self::CARRIER_CONTENT,
@@ -54,6 +56,7 @@ final class Wire
         public readonly bool $temperature = true,
         public readonly int $reasoningFloor = 0,
         public readonly ?\Closure $extras = null,
+        public readonly ?float $rateLimitWait = null,
     ) {
     }
 

@@ -91,6 +91,7 @@ foreach ($llm->stream($request) as $event) {
 | `Provider\Providers`、`Provider\Billing` | 所有智能体共用的提供方名称表：名称表明向谁付费、为什么付费（`openai` — OpenAI API，`codex` — ChatGPT 订阅；供应商的套餐为 `<供应商>-coding-plan`）；`canonical()` 把 Hermes 和 models.dev 的名称转换为我们的名称（`chatgpt` → `codex`，`ai-gateway` → `vercel`）；`billing()` — 按 token 计费、订阅、本地或由智能体所有者决定 |
 | `Compatible\CompatibleClient`、`Compatible\Presets` | 按 Hermes 的配置以数据形式描述的兼容 OpenAI 的提供方：已知地址（其他地址被拒绝）、密钥设置、思考强度的格式、回传推理内容的字段、在推理计入上限的模型上提高回答上限；请求以 `Mercurius/<版本>` 标明客户端 |
 | `ModelCatalog\CompatibleCatalog` | 此类提供方的模型：上下文窗口、价格和模态取自其列表，其余取自 OpenRouter 目录；非文本模型不收录，未知模型保留但无价格 |
+| `Nvidia\ImagesClient`、`Nvidia\RetrievalClient` | NVIDIA 托管的模型（聊天之外，聊天走 `nvidia` 预设）：按模型地址生成图片（`ai.api.nvidia.com/v1/genai/<作者>/<名称>`，提示词和模型支持的尺寸，每次请求一张图）、带必填 `input_type` 的嵌入，以及按模型地址的重排序。密钥和 `X-BILLING-INVOKE-ORIGIN` 请求头只发往 NVIDIA 云 |
 | `ResponsesClient::xai()`、`AnthropicClient::compatible()` | xAI 的 Grok（Responses API，仅对支持的 Grok 模型发送思考强度）；MiniMax（bearer 密钥，不流式传输工具参数）和腾讯 TokenPlan（Messages API） |
 | `Antigravity\AntigravityClient` | `mercurius-antigravity` 服务的 Chat Completions 客户端（通过独立服务中的官方 CLI 使用 Google Antigravity 套餐的模型）：使用带 `reasoning.effort` 的普通请求体和较长的流超时；窗口用尽的 429 带有 `resetsAt`，违反调用规则的 422 不会重试 |
 | `ModelCatalog\AnthropicCatalog` | `fetch(): list<ModelInfo>`：该密钥可用的模型（`GET /v1/models`），由公开的 OpenRouter 目录进行描述，该目录用点号书写版本（`claude-opus-5-5` 即 `anthropic/claude-opus-5.5`，带日期的 id 查找时去掉日期）；它不认识的模型会被略去 |

@@ -29,6 +29,16 @@ final class MediaApis
         'deepinfra' => [self::TRANSCRIPTION, self::IMAGE],
         'zai' => [self::TRANSCRIPTION, self::IMAGE],
         'nebius' => [self::IMAGE],
+        // spec: packages/llm/BRIEF.md#nvidia-nim — pictures by a form of its own; its speech is gRPC only
+        'nvidia' => [self::IMAGE],
+    ];
+
+    public const FORM_OPENAI = 'openai';
+    public const FORM_NVIDIA = 'nvidia';
+
+    /** The addresses that are not the address of the text models and that no setting of the owner replaces. */
+    private const FIXED = [
+        'nvidia' => \Mercurius\Llm\Nvidia\ImagesClient::BASE,
     ];
 
     /** The addresses of the providers that are not compatible presets. */
@@ -63,11 +73,20 @@ final class MediaApis
         if (!isset(self::KINDS[$provider])) {
             return null;
         }
+        if (isset(self::FIXED[$provider])) {
+            return self::FIXED[$provider];
+        }
         if ($baseUrl !== null && \trim($baseUrl) !== '') {
             return \rtrim(\trim($baseUrl), '/');
         }
 
         return self::OWN[$provider] ?? Presets::of($provider)?->urls[0];
+    }
+
+    /** The form of the request of pictures: the images API of OpenAI, or NVIDIA's address of a model. */
+    public static function imageForm(string $provider): string
+    {
+        return $provider === 'nvidia' ? self::FORM_NVIDIA : self::FORM_OPENAI;
     }
 
     public static function speechLimit(string $provider): ?int

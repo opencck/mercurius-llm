@@ -76,7 +76,7 @@ final class CompatibleClient implements LlmClient
             throw new \InvalidArgumentException($preset->name . ': the API key must not be empty');
         }
 
-        return new HttpTransport($http, \trim($apiKey), $preset->address($baseUrl), ClientIdentity::PROJECT_NAME, ClientIdentity::PROJECT_URL, $connectTimeout, $inactivityTimeout, $transferTimeout, $maxResponseBytes, [...$headers, ...ClientIdentity::headers($version)]);
+        return new HttpTransport($http, \trim($apiKey), $preset->address($baseUrl), ClientIdentity::PROJECT_NAME, ClientIdentity::PROJECT_URL, $connectTimeout, $inactivityTimeout, $transferTimeout, $maxResponseBytes, [...$preset->headers, ...$headers, ...ClientIdentity::headers($version)]);
     }
 
     #[\Override]

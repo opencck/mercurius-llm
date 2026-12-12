@@ -349,4 +349,132 @@ final class CompatibleClientTest extends AsyncTestCase
         self::assertSame([], $http->requests, 'the list refuses a valid key: it is not asked');
         self::assertSame('mimo-v2.6-pro', $models[0]->id);
     }
+
+    /** spec: packages/llm/BRIEF.md#nvidia-nim — every family of the catalog has its own levels; a stranger gets none */
+    public function testNvidiaSendsTheEffortOfTheFamilyOnlyToNemotron(): void
+    {
+        $super = 'nvidia/nemotron-3.5-super-vl-120b-a12b';
+        $ultra = 'nvidia/nemotron-3-ultra-550b-a55b';
+        self::assertSame('none', self::payload('nvidia', $super, 'none')['reasoning_effort']);
+        self::assertSame('low', self::payload('nvidia', $super, 'minimal')['reasoning_effort']);
+        self::assertSame('low', self::payload('nvidia', $super, 'medium')['reasoning_effort'], 'clamped down, never up');
+        self::assertSame('high', self::payload('nvidia', $super, 'max')['reasoning_effort']);
+        self::assertArrayNotHasKey('reasoning_effort', self::payload('nvidia', $super, null), 'unset: the model keeps its default');
+        self::assertSame('medium', self::payload('nvidia', $ultra, 'low')['reasoning_effort'], 'Ultra has no low');
+        self::assertSame('high', self::payload('nvidia', $ultra, 'xhigh')['reasoning_effort']);
+        self::assertSame('none', self::payload('nvidia', 'nvidia/nemotron-3.5-lightning-30b-a3b', 'none')['reasoning_effort']);
+        self::assertArrayNotHasKey('reasoning_effort', self::payload('nvidia', 'nvidia/nemotron-3.5-lightning-30b-a3b', 'high'), 'Lightning has no levels');
+        self::assertArrayNotHasKey('reasoning_effort', self::payload('nvidia', 'mistralai/mistral-large-4-1t-a52b', 'none'), 'Mistral refuses the field');
+        self::assertArrayNotHasKey('reasoning_effort', self::payload('nvidia', 'z-ai/glm-5.3-flash', 'low'));
+    }
+
+    /** spec: packages/llm/BRIEF.md#nvidia-nim — the body holds only what the strict schema knows */
+    public function testNvidiaGetsAStrictBodyARaisedCeilingAndTheNameOfTheAgent(): void
+    {
+        $http = (new FakeHttp())->respond(200, self::OK_BODY);
+        $history = [
+            Message::user('Weather?'),
+            new Message(MessageRole::Assistant, '', [new ToolCall('call-1', 'get_weather', '{"city":"Paris"}')], reasoning: 'I call the tool'),
+            Message::toolResult('call-1', 'rain'),
+        ];
+        (new CompatibleClient($http->client(), self::preset('nvidia'), 'nvapi-1', '2.0.1'))
+            ->complete(new ChatRequest('nvidia/nemotron-3.5-super-vl-120b-a12b', $history, maxTokens: 1024, temperature: 0.2, reasoningEffort: 'low'));
+
+        $sent = $http->requests[0];
+        self::assertSame('https://integrate.api.nvidia.com/v1/chat/completions', (string) $sent->getUri());
+        self::assertSame('Bearer nvapi-1', $sent->getHeader('authorization'));
+        self::assertSame('Mercurius', $sent->getHeader('x-billing-invoke-origin'), 'the agent names itself where Hermes names itself');
+        $payload = $http->lastPayload();
+        self::assertSame([], \array_diff(\array_keys($payload), ['model', 'messages', 'max_tokens', 'temperature', 'reasoning_effort']), 'no field the schema does not know');
+        self::assertSame(16_000, $payload['max_tokens'], 'the reasoning is billed against the ceiling');
+        $tool = self::arrayAt($payload, 'messages', 2);
+        self::assertSame([], \array_diff(\array_keys($tool), ['role', 'content', 'tool_call_id']), 'a tool message carries no name');
+        self::assertIsString($tool['content']);
+
+        self::assertSame(1024, self::payload('nvidia', 'nvidia/nemotron-3.5-super-vl-120b-a12b', 'none')['max_tokens'], 'no reasoning: the ceiling stays');
+        self::assertSame('nvidia', Providers::canonical('build-nvidia'));
+        self::assertSame('nvidia', Providers::canonical('nemotron'));
+    }
+
+    /** spec: packages/llm/BRIEF.md#nvidia-nim — the list is ids only and mixes chat with everything else */
+    public function testTheCatalogOfNvidiaLeavesOutWhatIsNotChatAndFindsTheReferenceByTheShortName(): void
+    {
+        $preset = self::preset('nvidia');
+        $reference = CompatibleCatalog::indexOf([
+            new ModelInfo('nvidia/nemotron-3.5-super-vl', 'NVIDIA: Nemotron 3.5 Super VL', 1_048_576, 0.00000015, 0.00000047, ['text', 'image', 'video'], ['text'], ['tools', 'reasoning']),
+            new ModelInfo('nvidia/nemotron-3.5-lightning', 'NVIDIA: Nemotron 3.5 Lightning', 1_048_576, 0.00000005, 0.00000016, ['text'], ['text'], ['tools']),
+            new ModelInfo('nvidia/nemotron-3-ultra-550b-a55b', 'NVIDIA: Nemotron 3 Ultra', 262_144, 0.0000003, 0.0000012, ['text'], ['text'], ['tools']),
+            new ModelInfo('nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', 'NVIDIA: Nemotron 3 Nano Omni (free)', 256_000, 0.0, 0.0, ['text', 'audio', 'image', 'video'], ['text'], ['tools']),
+            new ModelInfo('minimax/minimax-m3.1-flash', 'MiniMax: M3.1 Flash', 1_048_576, 0.000000075, 0.0000003, ['text', 'image'], ['text'], ['tools']),
+            new ModelInfo('stepfun/step-5', 'StepFun: Step 5', 1_048_576, 0.000001, 0.0000027, ['text'], ['text'], ['tools']),
+        ]);
+        // the live list of 2026-12-12: {id, object, created, owned_by} and nothing else
+        $ids = ['bigcode/starcoder2-15b', 'fastino/gliner2-pii', 'minimaxai/minimax-m3.1-flash', 'nvidia/ai-synthetic-video-detector', 'nvidia/cosmos-reason2-8b',
+            'nvidia/embed-qa-4', 'nvidia/ising-calibration-1.5-31b', 'nvidia/llama-3.1-nemoguard-8b-topic-control', 'nvidia/llama-3.1-nemotron-safety-guard-8b-v3',
+            'nvidia/llama-3.2-nemoretriever-1b-vlm-embed-v1', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning', 'nvidia/nemotron-3-ultra-550b-a55b', 'nvidia/nemotron-3.5-bolt-e4b',
+            'nvidia/nemotron-3.5-content-safety', 'nvidia/nemotron-3.5-embed-1b', 'nvidia/nemotron-3.5-lightning-30b-a3b', 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+            'nvidia/nv-embedqa-mistral-7b-v2', 'nvidia/nvclip', 'nvidia/riva-translate-4b-instruct-v2', 'perplexity-ai/pplx-decider-v1.3', 'snowflake/arctic-embed-l', 'stepfun-ai/step-5-preview'];
+        $models = CompatibleCatalog::parse(\array_map(static fn (string $id): array => ['id' => $id, 'object' => 'model', 'owned_by' => 'x'], $ids), $reference, $preset->referenceAuthor, $preset->skipPattern, $preset->referenceTrim);
+        $byId = [];
+        foreach ($models as $model) {
+            $byId[$model->id] = $model;
+        }
+
+        self::assertSame([
+            'bigcode/starcoder2-15b', 'minimaxai/minimax-m3.1-flash', 'nvidia/cosmos-reason2-8b', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning', 'nvidia/nemotron-3-ultra-550b-a55b',
+            'nvidia/nemotron-3.5-bolt-e4b', 'nvidia/nemotron-3.5-lightning-30b-a3b', 'nvidia/nemotron-3.5-super-vl-120b-a12b', 'stepfun-ai/step-5-preview',
+        ], \array_keys($byId), 'embeddings, guards, detectors, translation and solvers are no models of a category');
+        $super = $byId['nvidia/nemotron-3.5-super-vl-120b-a12b'];
+        self::assertSame(1_048_576, $super->contextLength, 'the size at the end of the id is dropped for the reference');
+        self::assertSame(['text', 'image', 'video'], $super->inputModalities);
+        self::assertSame(0.00000015, $super->inputPricePerToken);
+        self::assertTrue($super->outputs('text'), 'a model that reads video still writes text');
+        self::assertSame(0.00000005, $byId['nvidia/nemotron-3.5-lightning-30b-a3b']->inputPricePerToken);
+        self::assertSame(262_144, $byId['nvidia/nemotron-3-ultra-550b-a55b']->contextLength);
+        self::assertSame(['text', 'audio', 'image', 'video'], $byId['nvidia/nemotron-3-nano-omni-30b-a3b-reasoning']->inputModalities, 'only the free entry describes it');
+        self::assertNull($byId['nvidia/nemotron-3-nano-omni-30b-a3b-reasoning']->inputPricePerToken, 'the price of a free endpoint is not the price here');
+        self::assertSame(CompatibleCatalog::UNKNOWN_WINDOW, $byId['nvidia/nemotron-3.5-bolt-e4b']->contextLength, 'no entry: careful features');
+        self::assertNull($byId['stepfun-ai/step-5-preview']->inputPricePerToken, 'a preview is not the model without the word');
+    }
+
+    /** spec: packages/llm/BRIEF.md#nvidia-nim — three shapes of an error body, none of them OpenRouter's */
+    public function testTheErrorsOfNvidiaKeepTheirWordsAndTheirKind(): void
+    {
+        $fail = function (int $status, string $body, string $type = 'application/json'): LlmException {
+            $http = (new FakeHttp())->respond($status, $body, ['content-type' => $type]);
+            try {
+                (new CompatibleClient($http->client(), self::preset('nvidia'), 'nvapi-1', '2.0.1'))->complete(new ChatRequest('nvidia/x', [Message::user('Hi')]));
+            } catch (LlmException $e) {
+                return $e;
+            }
+            self::fail('Expected an exception');
+        };
+
+        $auth = $fail(403, '{"status":403,"title":"Forbidden","detail":"Authorization failed"}', 'application/problem+json');
+        self::assertSame(ErrorKind::Auth, $auth->kind);
+        self::assertStringContainsString('Authorization failed', $auth->getMessage());
+        $gone = $fail(410, '{"type":"about:blank","title":"Gone","status":410,"detail":"The model \'deepseek-ai/deepseek-v4-pro\' has reached its end of life on 2026-08-07T09:00:00Z and is no longer available."}', 'application/problem+json');
+        self::assertSame(ErrorKind::BadRequest, $gone->kind);
+        self::assertStringContainsString('end of life', $gone->getMessage());
+        $limit = $fail(429, '{"status":429,"title":"Too Many Requests"}', 'application/problem+json');
+        self::assertSame(ErrorKind::RateLimited, $limit->kind);
+        self::assertSame(90.0, $limit->retryAfter, 'NVIDIA names no time and keeps the model closed: no retry at once');
+        self::assertStringContainsString('Too Many Requests', $limit->getMessage());
+        $busy = $fail(503, '{"message":"router policy class \"default\" queue max_wait_ms limit reached (current=15000, limit=15000)","type":"Overloaded","code":503}');
+        self::assertSame(ErrorKind::Server, $busy->kind);
+        self::assertTrue($busy->retryable());
+        self::assertStringContainsString('queue max_wait_ms', $busy->getMessage());
+        $field = $fail(400, '{"message":"Validation: Unsupported parameter(s): `provider`, `usage`","type":"Bad Request","code":400}');
+        self::assertSame(ErrorKind::BadRequest, $field->kind);
+        self::assertStringContainsString('Unsupported parameter', $field->getMessage());
+        $big = $fail(400, '{"message":"Please make sure your payload is below 26214400 bytes in size","type":"Bad Request","code":400}');
+        self::assertSame(ErrorKind::ContextLength, $big->kind, 'a body over the cap is a request too large, not a malformed one');
+        $media = $fail(422, '{"error":{"message":"media could not be downloaded"}}');
+        self::assertStringContainsString('media could not be downloaded', $media->getMessage());
+        $extra = $fail(422, '{"detail":[{"type":"extra_forbidden","loc":["body","seed"],"msg":"Extra inputs are not permitted"}]}');
+        self::assertStringContainsString('Extra inputs are not permitted', $extra->getMessage());
+        $missing = $fail(404, "404 page not found\n", 'text/plain; charset=utf-8');
+        self::assertSame(ErrorKind::BadRequest, $missing->kind);
+        self::assertStringNotContainsString('page not found', $missing->getMessage(), 'a body that is no JSON is not echoed');
+    }
 }

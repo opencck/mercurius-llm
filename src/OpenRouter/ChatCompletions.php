@@ -152,15 +152,21 @@ final class ChatCompletions
     /** The shared parts say "OpenRouter"; another provider gets its own name in the message. */
     private function named(LlmException $e): LlmException
     {
-        if ($this->provider === 'OpenRouter' || !\str_starts_with($e->getMessage(), 'OpenRouter')) {
+        // a provider that names no time on a 429 keeps the model closed for a while: the wire knows for how long
+        $wait = $e->retryAfter;
+        if ($wait === null && $e->kind === ErrorKind::RateLimited && $e->resetsAt === null) {
+            $wait = $this->wire?->rateLimitWait;
+        }
+        $rename = $this->provider !== 'OpenRouter' && \str_starts_with($e->getMessage(), 'OpenRouter');
+        if (!$rename && $wait === $e->retryAfter) {
             return $e;
         }
 
         return new LlmException(
             $e->kind,
-            $this->provider . \substr($e->getMessage(), \strlen('OpenRouter')),
+            $rename ? $this->provider . \substr($e->getMessage(), \strlen('OpenRouter')) : $e->getMessage(),
             $e->status,
-            $e->retryAfter,
+            $wait,
             $e,
             $e->resetsAt,
             $e->requestId,

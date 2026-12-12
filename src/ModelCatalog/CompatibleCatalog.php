@@ -75,15 +75,17 @@ final class CompatibleCatalog
             $entries = \array_map(static fn (string $id): array => ['id' => $id], $this->preset->staticModels);
         }
 
-        return self::parse($entries, $this->index($cancellation), $this->preset->referenceAuthor);
+        return self::parse($entries, $this->index($cancellation), $this->preset->referenceAuthor, $this->preset->skipPattern, $this->preset->referenceTrim);
     }
 
     /**
      * @param list<array<array-key, mixed>> $entries
      * @param array{0: array<string, ModelInfo>, 1: array<string, list<ModelInfo>>} $index the reference by id and by slug
+     * @param ?non-empty-string $skip ids of the preset no category takes
+     * @param ?non-empty-string $trim the end of an id the reference leaves out
      * @return list<ModelInfo>
      */
-    public static function parse(array $entries, array $index, ?string $author = null): array
+    public static function parse(array $entries, array $index, ?string $author = null, ?string $skip = null, ?string $trim = null): array
     {
         $models = [];
         $seen = [];
@@ -92,7 +94,10 @@ final class CompatibleCatalog
             if ($id === '' || isset($seen[$id]) || ($entry['active'] ?? true) === false || ($entry['is_ready'] ?? true) === false) {
                 continue;
             }
-            $ref = self::reference($id, $index, $author);
+            if ($skip !== null && \preg_match($skip, $id) === 1) {
+                continue;
+            }
+            $ref = self::reference($id, $index, $author, $trim);
             $architecture = Json::object($entry, 'architecture');
             $output = self::strings($entry, 'output_modalities') ?: self::strings($architecture, 'output_modalities');
             $input = self::strings($entry, 'input_modalities') ?: self::strings($architecture, 'input_modalities');
@@ -180,12 +185,14 @@ final class CompatibleCatalog
     }
 
     /**
-     * The OpenRouter entry of a model: its id as is, its author renamed, the author of the preset for a bare id, or
-     * the one entry with the same slug.
+     * The OpenRouter entry of a model: its id as is, its author renamed, the author of the preset for a bare id, the
+     * id without the end the reference leaves out, the free entry when it is the only one, or the one entry with the
+     * same slug.
      *
      * @param array{0: array<string, ModelInfo>, 1: array<string, list<ModelInfo>>} $index
+     * @param ?non-empty-string $trim
      */
-    private static function reference(string $id, array $index, ?string $author): ?ModelInfo
+    private static function reference(string $id, array $index, ?string $author, ?string $trim = null): ?ModelInfo
     {
         [$byId, $bySlug] = $index;
         $lower = \strtolower($id);
@@ -197,9 +204,41 @@ final class CompatibleCatalog
         } elseif ($author !== null) {
             $candidates[] = $author . '/' . $lower;
         }
+        if ($trim !== null) {
+            foreach ($candidates as $candidate) {
+                $short = \preg_replace($trim, '', $candidate);
+                if (\is_string($short) && $short !== '' && $short !== $candidate) {
+                    $candidates[] = $short;
+                }
+            }
+        }
         foreach ($candidates as $candidate) {
             if (isset($byId[$candidate])) {
                 return $byId[$candidate];
+            }
+        }
+        // a model the reference lists only as a free one: what it reads and its window are still its own, the price of
+        // a free endpoint is not
+        foreach ($candidates as $candidate) {
+            $free = $byId[$candidate . ':free'] ?? null;
+            if ($free !== null) {
+                return new ModelInfo(
+                    $free->id,
+                    $free->name,
+                    $free->contextLength,
+                    null,
+                    null,
+                    $free->inputModalities,
+                    $free->outputModalities,
+                    $free->supportedParameters,
+                    $free->maxCompletionTokens,
+                    null,
+                    null,
+                    $free->intelligenceIndex,
+                    $free->codingIndex,
+                    $free->agenticIndex,
+                    $free->reasoningMandatory,
+                );
             }
         }
         $slug = $slash === false ? $lower : \substr($lower, (int) \strrpos($lower, '/') + 1);

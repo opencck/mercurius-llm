@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Mercurius\Llm\Compatible;
 
+use Mercurius\Llm\ClientIdentity;
 use Mercurius\Llm\Effort;
 
 /**
@@ -40,9 +41,27 @@ final class Presets
             //      of the Nous Portal by NOUS_API_KEY, the reasoning object, medium when none is asked; the portal tags of
             //      Hermes (product=hermes-agent) are its own name and are not sent
             new Preset('nous', 'NOUS_API_KEY', ['https://inference-api.nousresearch.com/v1'], new Wire(efforts: self::OPENAI_COMPAT, effortShape: Wire::EFFORT_OBJECT, defaultEffort: 'medium')),
-            // ref: references/hermes-agent/plugins/model-providers/nvidia/__init__.py@e96221fa:L9-L37 — a tool message
+            // spec: packages/llm/BRIEF.md#nvidia-nim
+            // ref: references/hermes-agent/plugins/model-providers/nvidia/__init__.py@e96221fa:L9-L34 — a tool message
             //      without `name`: ours never has one
-            new Preset('nvidia', 'NVIDIA_API_KEY', ['https://integrate.api.nvidia.com/v1'], baseUrlEnv: 'NVIDIA_BASE_URL'),
+            // ref: references/hermes-agent/agent/auxiliary_client.py@e96221fa:L936-L942 (build_nvidia_nim_headers) — the
+            //      header of billing attribution, with the name of this agent where Hermes puts its own; the address is
+            //      the cloud only, so the header never reaches a NIM of somebody's own
+            // The reasoning is billed against the ceiling (live, 2026-12-12: at a ceiling of 20 the whole answer went
+            // to the reasoning); a 429 names no time and the model stays closed for about a minute and a half (live:
+            // 60 requests at once closed it, the other models went on); the list mixes chat with detectors, guards, translation and solvers and says nothing
+            // of what a model does; an id ends with a size the OpenRouter catalog leaves out.
+            new Preset(
+                'nvidia',
+                'NVIDIA_API_KEY',
+                ['https://integrate.api.nvidia.com/v1'],
+                new Wire(reasoningFloor: 16_000, extras: self::nvidia(...), rateLimitWait: 90.0),
+                'NVIDIA_BASE_URL',
+                referenceAuthor: 'nvidia',
+                skipPattern: '/detector|gliner|pii|calibration|nemoguard|safety|embedqa|nvclip|translate|decider|retriever|parse/i',
+                referenceTrim: '/-(?:\\d+(?:\\.\\d+)?[bt]-a\\d+b|e\\d+b)$/',
+                headers: ['X-BILLING-INVOKE-ORIGIN' => ClientIdentity::PROJECT_NAME],
+            ),
             // ref: references/hermes-agent/plugins/model-providers/gmi/__init__.py@e96221fa:L8-L26
             new Preset('gmi', 'GMI_API_KEY', ['https://api.gmi-serving.com/v1'], baseUrlEnv: 'GMI_BASE_URL'),
             // ref: references/hermes-agent/plugins/model-providers/upstage/__init__.py@e96221fa:L20-L57 — Solar's own
@@ -140,6 +159,36 @@ final class Presets
         }
 
         return ['reasoning_effort' => Effort::clamp($effort ?? 'medium', self::THREE) ?? 'medium'];
+    }
+
+    /**
+     * Every family of the NVIDIA catalog has its own switch of reasoning, and a level outside the list of a model
+     * breaks its schema. Nemotron takes `none` (live, 2026-12-12: Super VL, Lightning, Bolt and Nano Omni answered
+     * without reasoning); Super and Ultra also take levels. The models of other authors get nothing: GLM ignores the
+     * field and Mistral answers 400 «Invalid request» to it.
+     *
+     * ref: docs/nvidia-nim-chat-nemotron-3-5-super-vl.md:L457-L466 (fetched 2026-12-12) — Super: none, low, high
+     * ref: docs/nvidia-nim-chat-nemotron-3-ultra.md:L327-L335 (fetched 2026-12-12) — Ultra: none, medium, high
+     *
+     * @return array<string, mixed>
+     */
+    private static function nvidia(string $model, ?string $effort): array
+    {
+        $m = \strtolower($model);
+        if ($effort === null || !\str_starts_with($m, 'nvidia/nemotron')) {
+            return [];
+        }
+        if ($effort === 'none') {
+            return ['reasoning_effort' => 'none'];
+        }
+        $levels = match (true) {
+            \str_contains($m, '-super') => ['low', 'high'],
+            \str_contains($m, '-ultra') => ['medium', 'high'],
+            default => [],
+        };
+        $level = $levels === [] ? null : Effort::clamp($effort, $levels);
+
+        return $level !== null && \in_array($level, $levels, true) ? ['reasoning_effort' => $level] : [];
     }
 
     /**
