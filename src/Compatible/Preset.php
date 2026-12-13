@@ -31,6 +31,7 @@ final class Preset
      *        `-120b-a12b`)
      * @param array<non-empty-string, string> $headers headers the provider wants besides the name of the agent; they
      *        go to the addresses of the preset only
+     * @param bool $free the provider charges nothing for a call: the catalog prices are zero, not those of OpenRouter
      */
     public function __construct(
         public readonly string $name,
@@ -45,6 +46,7 @@ final class Preset
         public readonly ?string $skipPattern = null,
         public readonly ?string $referenceTrim = null,
         public readonly array $headers = [],
+        public readonly bool $free = false,
     ) {
         if ($urls === []) {
             throw new \InvalidArgumentException('A preset needs an address');

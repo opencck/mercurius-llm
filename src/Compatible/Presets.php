@@ -50,7 +50,8 @@ final class Presets
             // The reasoning is billed against the ceiling (live, 2026-12-12: at a ceiling of 20 the whole answer went
             // to the reasoning); a 429 names no time and the model stays closed for about a minute and a half (live:
             // 60 requests at once closed it, the other models went on); the list mixes chat with detectors, guards, translation and solvers and says nothing
-            // of what a model does; an id ends with a size the OpenRouter catalog leaves out.
+            // of what a model does; an id ends with a size the OpenRouter catalog leaves out. A call costs nothing: members
+            // of the Developer Program use the API free, with limits of rate (no credits since 2025).
             new Preset(
                 'nvidia',
                 'NVIDIA_API_KEY',
@@ -61,6 +62,7 @@ final class Presets
                 skipPattern: '/detector|gliner|pii|calibration|nemoguard|safety|embedqa|nvclip|translate|decider|retriever|parse/i',
                 referenceTrim: '/-(?:\\d+(?:\\.\\d+)?[bt]-a\\d+b|e\\d+b)$/',
                 headers: ['X-BILLING-INVOKE-ORIGIN' => ClientIdentity::PROJECT_NAME],
+                free: true,
             ),
             // ref: references/hermes-agent/plugins/model-providers/gmi/__init__.py@e96221fa:L8-L26
             new Preset('gmi', 'GMI_API_KEY', ['https://api.gmi-serving.com/v1'], baseUrlEnv: 'GMI_BASE_URL'),

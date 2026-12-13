@@ -437,6 +437,19 @@ final class CompatibleClientTest extends AsyncTestCase
         self::assertNull($byId['stepfun-ai/step-5-preview']->inputPricePerToken, 'a preview is not the model without the word');
     }
 
+    /** spec: packages/llm/BRIEF.md#nvidia-nim — the API of NVIDIA is free with limits: a call costs nothing, not an estimate */
+    public function testNvidiaIsFreeAndItsCatalogSaysSo(): void
+    {
+        self::assertSame(Billing::Free, Providers::billing('nvidia'));
+        self::assertTrue(self::preset('nvidia')->free);
+        self::assertFalse(self::preset('groq')->free);
+        $http = (new FakeHttp())->respond(200, '{"object":"list","data":[{"id":"nvidia/nemotron-3.5-super-vl-120b-a12b","object":"model","owned_by":"nvidia"},{"id":"nvidia/nemotron-3.5-content-safety"}]}');
+        $models = (new CompatibleCatalog($http->client(), self::preset('nvidia'), 'nvapi-1', '1', null))->fetch();
+        self::assertSame(['nvidia/nemotron-3.5-super-vl-120b-a12b'], \array_map(static fn (ModelInfo $m): string => $m->id, $models));
+        self::assertSame([0.0, 0.0], [$models[0]->inputPricePerToken, $models[0]->outputPricePerToken], 'free, not unknown');
+        self::assertSame(0.0, $models[0]->estimateCost(new \Mercurius\Llm\Usage(1000, 500)));
+    }
+
     /** spec: packages/llm/BRIEF.md#nvidia-nim — three shapes of an error body, none of them OpenRouter's */
     public function testTheErrorsOfNvidiaKeepTheirWordsAndTheirKind(): void
     {

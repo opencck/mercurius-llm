@@ -75,7 +75,31 @@ final class CompatibleCatalog
             $entries = \array_map(static fn (string $id): array => ['id' => $id], $this->preset->staticModels);
         }
 
-        return self::parse($entries, $this->index($cancellation), $this->preset->referenceAuthor, $this->preset->skipPattern, $this->preset->referenceTrim);
+        $models = self::parse($entries, $this->index($cancellation), $this->preset->referenceAuthor, $this->preset->skipPattern, $this->preset->referenceTrim);
+
+        return $this->preset->free ? \array_map(self::free(...), $models) : $models;
+    }
+
+    /** A model of a provider that charges nothing: its window and modalities stay, its prices are zero. */
+    private static function free(ModelInfo $m): ModelInfo
+    {
+        return new ModelInfo(
+            $m->id,
+            $m->name,
+            $m->contextLength,
+            0.0,
+            0.0,
+            $m->inputModalities,
+            $m->outputModalities,
+            $m->supportedParameters,
+            $m->maxCompletionTokens,
+            0.0,
+            0.0,
+            $m->intelligenceIndex,
+            $m->codingIndex,
+            $m->agenticIndex,
+            $m->reasoningMandatory,
+        );
     }
 
     /**
