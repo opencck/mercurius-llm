@@ -450,6 +450,35 @@ final class CompatibleClientTest extends AsyncTestCase
         self::assertSame(0.0, $models[0]->estimateCost(new \Mercurius\Llm\Usage(1000, 500)));
     }
 
+    /** spec: packages/llm/BRIEF.md#nvidia-nim — NVIDIA answers with an inner name of its deployment; the model keeps ours */
+    public function testNvidiaKeepsTheNameTheModelWasCalledBy(): void
+    {
+        $model = 'nvidia/nemotron-3.5-super-vl-120b-a12b';
+        $body = \str_replace('"model":"m"', '"model":"private/nvidia/nemotron-3.5-super-120b-a12b"', self::OK_BODY);
+        $http = (new FakeHttp())->respond(200, $body);
+        $response = (new CompatibleClient($http->client(), self::preset('nvidia'), 'nvapi-1', '1'))->complete(new ChatRequest($model, [Message::user('Hi')]));
+        self::assertSame($model, $response->model);
+        self::assertSame('Hello', $response->text);
+        self::assertSame(12, $response->usage->reasoningTokens);
+
+        $stream = [
+            "data: {\"id\":\"c1\",\"model\":\"private/nvidia/x\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hi\"}}]}\n\n",
+            "data: {\"id\":\"c1\",\"model\":\"private/nvidia/x\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":1}}\n\n",
+            "data: [DONE]\n\n",
+        ];
+        $http = (new FakeHttp())->respond(200, $stream, ['content-type' => 'text/event-stream']);
+        $end = null;
+        foreach ((new CompatibleClient($http->client(), self::preset('nvidia'), 'nvapi-1', '1'))->stream(new ChatRequest($model, [Message::user('Hi')])) as $event) {
+            $end = $event instanceof \Mercurius\Llm\StreamEnd ? $event : $end;
+        }
+        self::assertNotNull($end);
+        self::assertSame($model, $end->response->model);
+        self::assertSame('Hi', $end->response->text);
+
+        $http = (new FakeHttp())->respond(200, self::OK_BODY);
+        self::assertSame('m', (new CompatibleClient($http->client(), self::preset('groq'), 'k', '1'))->complete(new ChatRequest('qwen/x', [Message::user('Hi')]))->model, 'another provider says what served it');
+    }
+
     /** spec: packages/llm/BRIEF.md#nvidia-nim — three shapes of an error body, none of them OpenRouter's */
     public function testTheErrorsOfNvidiaKeepTheirWordsAndTheirKind(): void
     {

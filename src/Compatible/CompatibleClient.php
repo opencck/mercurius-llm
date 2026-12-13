@@ -14,6 +14,7 @@ use Mercurius\Llm\OpenRouter\ChatCompletions;
 use Mercurius\Llm\OpenRouter\Dialect;
 use Mercurius\Llm\OpenRouter\HttpTransport;
 use Mercurius\Llm\Provider\Providers;
+use Mercurius\Llm\StreamEnd;
 use Mercurius\Llm\StreamEvent;
 
 /**
@@ -25,6 +26,8 @@ use Mercurius\Llm\StreamEvent;
 final class CompatibleClient implements LlmClient
 {
     private readonly ChatCompletions $completions;
+
+    private readonly bool $keepsName;
 
     /**
      * @param string $version of the agent, for the user agent
@@ -51,6 +54,7 @@ final class CompatibleClient implements LlmClient
             Providers::label($preset->name) ?? $preset->name,
             wire: $preset->wire,
         );
+        $this->keepsName = $preset->keepsModelName;
     }
 
     /**
@@ -82,7 +86,7 @@ final class CompatibleClient implements LlmClient
     #[\Override]
     public function complete(ChatRequest $request, ?Cancellation $cancellation = null): ChatResponse
     {
-        return $this->completions->complete($request, $cancellation);
+        return $this->named($this->completions->complete($request, $cancellation), $request);
     }
 
     /**
@@ -91,6 +95,29 @@ final class CompatibleClient implements LlmClient
     #[\Override]
     public function stream(ChatRequest $request, ?Cancellation $cancellation = null): \Generator
     {
-        yield from $this->completions->stream($request, $cancellation);
+        foreach ($this->completions->stream($request, $cancellation) as $event) {
+            yield $event instanceof StreamEnd ? new StreamEnd($this->named($event->response, $request)) : $event;
+        }
+    }
+
+    /** A provider that answers with an inner name of its deployment: the response keeps the name it was called by. */
+    private function named(ChatResponse $response, ChatRequest $request): ChatResponse
+    {
+        if (!$this->keepsName || $response->model === $request->model) {
+            return $response;
+        }
+
+        return new ChatResponse(
+            $response->text,
+            $response->toolCalls,
+            $response->finishReason,
+            $response->usage,
+            $request->model,
+            $response->id,
+            $response->reasoning,
+            $response->requestId,
+            $response->refusalCategory,
+            $response->refusalExplanation,
+        );
     }
 }

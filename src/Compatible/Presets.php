@@ -51,7 +51,8 @@ final class Presets
             // to the reasoning); a 429 names no time and the model stays closed for about a minute and a half (live:
             // 60 requests at once closed it, the other models went on); the list mixes chat with detectors, guards, translation and solvers and says nothing
             // of what a model does; an id ends with a size the OpenRouter catalog leaves out. A call costs nothing: members
-            // of the Developer Program use the API free, with limits of rate (no credits since 2025).
+            // of the Developer Program use the API free, with limits of rate (no credits since 2025). The answer names an
+            // inner deployment (`private/nvidia/nemotron-3.5-super-120b-a12b`), not the model that was called.
             new Preset(
                 'nvidia',
                 'NVIDIA_API_KEY',
@@ -63,6 +64,7 @@ final class Presets
                 referenceTrim: '/-(?:\\d+(?:\\.\\d+)?[bt]-a\\d+b|e\\d+b)$/',
                 headers: ['X-BILLING-INVOKE-ORIGIN' => ClientIdentity::PROJECT_NAME],
                 free: true,
+                keepsModelName: true,
             ),
             // ref: references/hermes-agent/plugins/model-providers/gmi/__init__.py@e96221fa:L8-L26
             new Preset('gmi', 'GMI_API_KEY', ['https://api.gmi-serving.com/v1'], baseUrlEnv: 'GMI_BASE_URL'),

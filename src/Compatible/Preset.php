@@ -32,6 +32,8 @@ final class Preset
      * @param array<non-empty-string, string> $headers headers the provider wants besides the name of the agent; they
      *        go to the addresses of the preset only
      * @param bool $free the provider charges nothing for a call: the catalog prices are zero, not those of OpenRouter
+     * @param bool $keepsModelName the provider answers with an inner name of its deployment: the response keeps the
+     *        name the model was called by, so its accounting meets the lists and the catalog
      */
     public function __construct(
         public readonly string $name,
@@ -47,6 +49,7 @@ final class Preset
         public readonly ?string $referenceTrim = null,
         public readonly array $headers = [],
         public readonly bool $free = false,
+        public readonly bool $keepsModelName = false,
     ) {
         if ($urls === []) {
             throw new \InvalidArgumentException('A preset needs an address');
