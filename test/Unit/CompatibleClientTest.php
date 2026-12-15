@@ -393,7 +393,8 @@ final class CompatibleClientTest extends AsyncTestCase
 
         self::assertSame(1024, self::payload('nvidia', 'nvidia/nemotron-3.5-super-vl-120b-a12b', 'none')['max_tokens'], 'no reasoning: the ceiling stays');
         self::assertSame('nvidia', Providers::canonical('build-nvidia'));
-        self::assertSame('nvidia', Providers::canonical('nemotron'));
+        // the word names the speech module of the host (the provider nemotron of Mercurius), not NVIDIA
+        self::assertNotContains('nemotron', Providers::takenWords());
     }
 
     /** spec: packages/llm/BRIEF.md#nvidia-nim — the list is ids only and mixes chat with everything else */
