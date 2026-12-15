@@ -134,6 +134,55 @@ final class OpenRouterStreamTest extends AsyncTestCase
         self::assertSame(FinishReason::ToolCalls, $end->response->finishReason);
     }
 
+    /** Gemini and Ollama-compatible endpoints send every call of a parallel batch at index 0, told apart by the id. */
+    public function testParallelCallsThatReuseAnIndexAreKeptApart(): void
+    {
+        $http = new FakeHttp();
+        $call = static fn (string $id, string $name, string $arguments): string => self::chunk(['choices' => [['index' => 0, 'delta' => ['tool_calls' => [
+            ['index' => 0, 'id' => $id, 'type' => 'function', 'function' => ['name' => $name, 'arguments' => $arguments]],
+        ]]]]]);
+        $events = self::collect($http, [
+            $call('call_a', 'transcribe', '{"files":["a.wav"]}'),
+            $call('call_b', 'image', '{"prompt":"balloon"}'),
+            $call('call_c', 'image', '{"prompt":"sea"}'),
+            self::chunk(['choices' => [['index' => 0, 'delta' => [], 'finish_reason' => 'tool_calls']]]),
+            "data: [DONE]\n\n",
+        ]);
+
+        $end = \end($events);
+        self::assertInstanceOf(StreamEnd::class, $end);
+        $calls = $end->response->toolCalls;
+        self::assertSame(['call_a', 'call_b', 'call_c'], \array_map(static fn ($c): string => $c->id, $calls));
+        self::assertSame(['transcribe', 'image', 'image'], \array_map(static fn ($c): string => $c->name, $calls));
+        self::assertSame(['files' => ['a.wav']], $calls[0]->arguments());
+        self::assertSame(['prompt' => 'balloon'], $calls[1]->arguments());
+        self::assertSame(['prompt' => 'sea'], $calls[2]->arguments(), 'two calls of one tool split once the first has closed');
+        $deltas = \array_values(\array_filter($events, static fn (StreamEvent $e): bool => $e instanceof ToolCallDelta));
+        self::assertSame([0, 1, 2], \array_map(static fn (ToolCallDelta $d): int => $d->index, $deltas), 'the listener sees the calls apart too');
+    }
+
+    /** Kimi sends a fresh id with every fragment, some MiniMax routes resend the name too: still one call. */
+    public function testAFreshIdOnEveryFragmentOfOneCallStaysOneCall(): void
+    {
+        $http = new FakeHttp();
+        $part = static fn (string $id, ?string $name, string $arguments): string => self::chunk(['choices' => [['index' => 0, 'delta' => ['tool_calls' => [
+            ['index' => 0, 'id' => $id, 'type' => 'function', 'function' => $name === null ? ['arguments' => $arguments] : ['name' => $name, 'arguments' => $arguments]],
+        ]]]]]);
+        $events = self::collect($http, [
+            $part('x1', 'read', '{"path":'),
+            $part('x2', null, '"a{b",'),
+            $part('x3', 'read', '"n":[1,2]}'),
+            self::chunk(['choices' => [['index' => 0, 'delta' => [], 'finish_reason' => 'tool_calls']]]),
+            "data: [DONE]\n\n",
+        ]);
+
+        $end = \end($events);
+        self::assertInstanceOf(StreamEnd::class, $end);
+        self::assertCount(1, $end->response->toolCalls);
+        self::assertSame('x1', $end->response->toolCalls[0]->id);
+        self::assertSame(['path' => 'a{b', 'n' => [1, 2]], $end->response->toolCalls[0]->arguments());
+    }
+
     public function testMidStreamErrorChunkThrows(): void
     {
         $http = new FakeHttp();

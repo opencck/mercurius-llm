@@ -89,6 +89,32 @@ final class OpenRouterCompleteTest extends AsyncTestCase
         self::assertArrayNotHasKey('stream', $payload, 'complete() never streams');
     }
 
+    /**
+     * A call whose arguments are not a JSON object (a cut-off answer, two calls merged by a provider) stays in the
+     * history of the run; sent as it is, every strict provider answers 400 and the run dies on its own history.
+     */
+    public function testArgumentsThatAreNotAJsonObjectGoOutAsAnEmptyObject(): void
+    {
+        $http = (new FakeHttp())->respond(200, self::OK_BODY);
+        $client = new OpenRouterClient($http->client(), 'sk-secret');
+
+        $client->complete(new ChatRequest('x/y', [
+            Message::user('go'),
+            Message::assistant('', [
+                new ToolCall('c1', 'image', '{"files":["a.wav"]}{"prompt":"balloon"}'),
+                new ToolCall('c2', 'read', '{"path":"a'),
+                new ToolCall('c3', 'list', '[1,2]'),
+                new ToolCall('c4', 'ok', '{"n":1}'),
+            ]),
+            Message::toolResult('c1', 'bad'), Message::toolResult('c2', 'bad'), Message::toolResult('c3', 'bad'), Message::toolResult('c4', 'done'),
+        ]));
+
+        $body = $http->bodies[0];
+        self::assertSame(3, \substr_count($body, '"arguments":"{}"'));
+        self::assertSame(1, \substr_count($body, '"arguments":"{\\"n\\":1}"'), 'a JSON object goes out as the model wrote it');
+        self::assertStringNotContainsString('balloon', $body);
+    }
+
     public function testOptionalFieldsAreOmitted(): void
     {
         $http = (new FakeHttp())->respond(200, self::OK_BODY);

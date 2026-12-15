@@ -57,7 +57,7 @@ final class ResponsesMapper
                         $input[] = ['type' => 'message', 'role' => 'assistant', 'content' => [['type' => 'output_text', 'text' => $message->content]]];
                     }
                     foreach ($message->toolCalls as $call) {
-                        $input[] = ['type' => 'function_call', 'call_id' => $call->id, 'name' => $call->name, 'arguments' => $call->argumentsJson === '' ? '{}' : $call->argumentsJson];
+                        $input[] = ['type' => 'function_call', 'call_id' => $call->id, 'name' => $call->name, 'arguments' => \Mercurius\Llm\OpenRouter\PayloadMapper::arguments($call->argumentsJson)];
                     }
                     break;
                 case MessageRole::Tool:

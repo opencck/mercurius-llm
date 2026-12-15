@@ -33,6 +33,12 @@ final class StreamAccumulator
     /** @var array<int, array{id: string, name: string, arguments: string, signature: ?string}> */
     private array $toolCalls = [];
 
+    /** @var array<int, string> the last id seen at an index of the stream */
+    private array $lastIdAt = [];
+
+    /** @var array<int, int> the slot of $toolCalls an index of the stream writes to now */
+    private array $slotOf = [];
+
     private ?FinishReason $finishReason = null;
 
     private ?Usage $usage = null;
@@ -147,13 +153,26 @@ final class StreamAccumulator
      */
     private function toolCall(array $call, int $position): ToolCallDelta
     {
-        $index = Json::int($call, 'index') ?? $position;
+        $raw = Json::int($call, 'index') ?? $position;
         $function = Json::object($call, 'function');
         $id = Json::string($call, 'id');
         $id = $id === '' ? null : $id;
         $name = Json::string($function, 'name');
         $name = $name === '' ? null : $name;
         $fragment = Json::string($function, 'arguments') ?? '';
+
+        // ref: references/hermes-agent/agent/chat_completion_helpers_tool_calls.py@e96221fa:L8-L84 (_ToolCallAccumulator)
+        //      — Gemini and Ollama-compatible endpoints send every call of a parallel batch at index 0 and tell them
+        //      apart by the id: a new id that names a call opens a new slot. Merged, two calls became one with the
+        //      arguments of both glued together.
+        $index = $this->slotOf[$raw] ?? $raw;
+        if ($id !== null && isset($this->lastIdAt[$raw]) && $id !== $this->lastIdAt[$raw] && $this->startsNewCall($name, $index)) {
+            $index = $this->toolCalls === [] ? 0 : \max(\array_keys($this->toolCalls)) + 1;
+        }
+        $this->slotOf[$raw] = $index;
+        if ($id !== null) {
+            $this->lastIdAt[$raw] = $id;
+        }
 
         $current = $this->toolCalls[$index] ?? null;
         if ($current === null) {
@@ -173,6 +192,53 @@ final class StreamAccumulator
         ];
 
         return new ToolCallDelta($index, $id, $name, $fragment);
+    }
+
+    /**
+     * Whether a fresh id at a reused index opens a new call. Kimi sends a fresh id with every fragment and no name,
+     * some MiniMax routes resend the name too: only a named fragment starts a call, and one with the same name only
+     * once the arguments of the current call have closed (two parallel calls of one tool still split).
+     */
+    private function startsNewCall(?string $name, int $slot): bool
+    {
+        if ($name === null || !isset($this->toolCalls[$slot])) {
+            return false;
+        }
+        if ($name !== $this->toolCalls[$slot]['name']) {
+            return true;
+        }
+
+        return self::closed($this->toolCalls[$slot]['arguments']);
+    }
+
+    /** Brackets balanced outside strings, not strict JSON: a call with a trailing comma still ends its slot. */
+    private static function closed(string $arguments): bool
+    {
+        $depth = 0;
+        $started = false;
+        $inString = false;
+        $escaped = false;
+        for ($i = 0, $n = \strlen($arguments); $i < $n; $i++) {
+            $ch = $arguments[$i];
+            if ($inString) {
+                if ($escaped) {
+                    $escaped = false;
+                } elseif ($ch === '\\') {
+                    $escaped = true;
+                } elseif ($ch === '"') {
+                    $inString = false;
+                }
+            } elseif ($ch === '"') {
+                $inString = true;
+            } elseif ($ch === '{' || $ch === '[') {
+                $depth++;
+                $started = true;
+            } elseif ($ch === '}' || $ch === ']') {
+                $depth--;
+            }
+        }
+
+        return $started && $depth === 0 && !$inString;
     }
 
     /**

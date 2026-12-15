@@ -218,6 +218,25 @@ final class PayloadMapper
     }
 
     /**
+     * The arguments of a call of the history as a provider takes them: a JSON object. A call cut off by the limit or
+     * glued from two by a provider stays in the history of the run with what the model wrote; its tool result already
+     * says the arguments were not read, and sent as they are they make every strict provider answer 400.
+     *
+     * ref: references/hermes-agent/agent/agent_runtime_helpers.py@e96221fa:L234-L307 (sanitize_tool_call_arguments) —
+     *      invalid arguments go out as "{}"; hermes also adds a marker to the tool result, here the result of the tool
+     *      names the failure itself
+     */
+    public static function arguments(string $json): string
+    {
+        $trimmed = \trim($json);
+        if ($trimmed === '' || $trimmed[0] !== '{') {
+            return '{}';
+        }
+
+        return \is_array(\json_decode($trimmed, true)) ? $json : '{}';
+    }
+
+    /**
      * The signature Gemini put on a tool call: `extra_content.google.thought_signature`, or the same key without the
      * namespace. An empty one is no signature: replayed, it fails as corrupted.
      *
@@ -277,7 +296,7 @@ final class PayloadMapper
                             'type' => 'function',
                             'function' => [
                                 'name' => $call->name,
-                                'arguments' => $call->argumentsJson === '' ? '{}' : $call->argumentsJson,
+                                'arguments' => self::arguments($call->argumentsJson),
                             ],
                         ],
                         $message->toolCalls,
