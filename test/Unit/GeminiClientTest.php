@@ -159,6 +159,25 @@ final class GeminiClientTest extends AsyncTestCase
         self::assertArrayNotHasKey('extra_content', self::arrayAt($calls, 1), 'only the first call of a step is signed');
     }
 
+    /** A property may be named like a keyword: `properties` maps names to schemas, its keys are not keywords. */
+    public function testAPropertyNamedLikeAKeywordStaysASchema(): void
+    {
+        $schema = ['type' => 'object', 'properties' => [
+            'transition' => ['type' => 'object', 'properties' => [
+                'type' => ['type' => 'string', 'enum' => ['fade', 'cut']],
+                'enum' => ['type' => ['string', 'null']],
+                'anyOf' => ['type' => 'array', 'items' => ['type' => ['integer', 'null']]],
+            ], 'required' => ['type']],
+        ]];
+
+        $clean = \Mercurius\Llm\Gemini\ToolSchema::clean($schema);
+
+        self::assertSame(['type' => 'string', 'enum' => ['fade', 'cut']], self::dig($clean, 'properties', 'transition', 'properties', 'type'));
+        self::assertSame(['type' => 'string', 'nullable' => true], self::dig($clean, 'properties', 'transition', 'properties', 'enum'), 'and is cleaned as a schema');
+        self::assertSame(['type' => 'integer', 'nullable' => true], self::dig($clean, 'properties', 'transition', 'properties', 'anyOf', 'items'));
+        self::assertSame('object', self::dig($clean, 'properties', 'transition', 'type'));
+    }
+
     public function testACallOfAnotherProviderGetsTheStandInOnlyWhereSignaturesAreChecked(): void
     {
         $http = (new FakeHttp())->respond(200, self::OK_BODY)->respond(200, self::OK_BODY);

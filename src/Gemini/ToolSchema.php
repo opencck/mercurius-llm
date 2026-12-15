@@ -23,6 +23,9 @@ final class ToolSchema
     /** Keys whose value is a list of names or literals, not of schemas. */
     private const NOT_SCHEMAS = ['required' => true, 'enum' => true, 'examples' => true, 'default' => true, 'const' => true];
 
+    /** Keys whose value maps names to schemas: the names are the author's, a property may be called `type` or `enum`. */
+    private const NAMED_SCHEMAS = ['properties' => true, 'patternProperties' => true, '$defs' => true, 'definitions' => true, 'dependentSchemas' => true];
+
     /**
      * @param array<array-key, mixed> $schema
      * @return array<array-key, mixed>
@@ -38,6 +41,16 @@ final class ToolSchema
                 continue;
             }
             $value = Json::object($schema, $key);
+            if (isset(self::NAMED_SCHEMAS[$key])) {
+                $named = $value;
+                foreach (\array_keys($value) as $name) {
+                    if (\is_array($value[$name])) {
+                        $named[$name] = self::clean(Json::object($value, $name), $depth + 1);
+                    }
+                }
+                $out[$key] = $named;
+                continue;
+            }
             if ($key === 'type') {
                 unset($out[$key]);
                 self::types($value, $out);
