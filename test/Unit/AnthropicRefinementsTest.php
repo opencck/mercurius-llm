@@ -49,8 +49,12 @@ final class AnthropicRefinementsTest extends AsyncTestCase
             ['claude-sonnet-5-5[1m]', null, ['type' => 'adaptive', 'display' => 'summarized'], null],
             ['anthropic.claude-fable-5-2', 'none', null, ['effort' => 'low']],
             ['sonnet', 'minimal', ['type' => 'adaptive', 'display' => 'summarized'], ['effort' => 'low']],
+            ['claude-opus-5-6', 'none', null, ['effort' => 'low']],
+            ['claude-sonnet-5-6[1m]', 'none', null, ['effort' => 'low']],
+            ['claude-opus-6', 'none', null, ['effort' => 'low']],
             // a model that takes the disable gets it instead of the lowest effort
             ['claude-opus-5', 'none', ['type' => 'disabled'], null],
+            ['claude-opus-5-20260724', 'none', ['type' => 'disabled'], null],
             // 4.6–4.8 think only when asked, and 4.6 has no xhigh
             ['claude-opus-4-8', null, null, null],
             ['claude-opus-4-6', 'xhigh', ['type' => 'adaptive', 'display' => 'summarized'], ['effort' => 'high']],

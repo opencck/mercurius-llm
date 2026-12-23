@@ -17,6 +17,10 @@ use Mercurius\Llm\OpenRouter\Json;
  * The two spell versions differently — `claude-opus-5-5` there is `anthropic/claude-opus-5.5` here, a dated id
  * `claude-haiku-4-5-20251001` is `anthropic/claude-haiku-4.5` — so the id is looked up as written, with dotted
  * versions and without the date. A model the reference does not know is left out.
+ *
+ * A server that lists its models from a table of its own is behind on the day a model comes out. For such a server
+ * `newer` adds the versions the reference has above the newest one listed, in the families that are listed: whether
+ * the account may call one is decided at the call, as with {@see BedrockCatalog}.
  */
 final class AnthropicCatalog
 {
@@ -32,6 +36,7 @@ final class AnthropicCatalog
         string $baseUrl = AnthropicClient::DEFAULT_BASE_URL,
         float $timeout = 60.0,
         int $maxResponseBytes = 16 * 1024 * 1024,
+        private readonly bool $newer = false,
     ) {
         $this->transport = new HttpTransport(
             $http,
@@ -48,7 +53,7 @@ final class AnthropicCatalog
     }
 
     /**
-     * @return list<ModelInfo> by the order of the Anthropic list
+     * @return list<ModelInfo> by the order of the Anthropic list; what `newer` adds goes first
      * @throws LlmException
      */
     public function fetch(?Cancellation $cancellation = null): array
@@ -66,6 +71,9 @@ final class AnthropicCatalog
         $known = [];
         foreach ($this->reference->fetch($cancellation) as $model) {
             $known[$model->id] = $model;
+        }
+        if ($this->newer) {
+            $ids = [...self::newerThan($ids, \array_keys($known)), ...$ids];
         }
         $models = [];
         foreach ($ids as $id) {
@@ -99,6 +107,46 @@ final class AnthropicCatalog
         }
 
         return $models;
+    }
+
+    /**
+     * @param list<string> $ids
+     * @param list<string> $reference
+     * @return list<string> by the order of the families in the list, the newest version first
+     */
+    private static function newerThan(array $ids, array $reference): array
+    {
+        $newest = [];
+        foreach ($ids as $id) {
+            [$family, $version] = self::version($id) ?? [null, ''];
+            if ($family !== null && \version_compare($version, $newest[$family] ?? '0', '>')) {
+                $newest[$family] = $version;
+            }
+        }
+        $found = [];
+        foreach ($reference as $id) {
+            $id = \str_starts_with($id, self::REFERENCE_PREFIX) ? \substr($id, \strlen(self::REFERENCE_PREFIX)) : '';
+            [$family, $version] = self::version($id) ?? [null, ''];
+            if ($family !== null && isset($newest[$family]) && \version_compare($version, $newest[$family], '>')) {
+                $found[$family][\str_replace('.', '-', $id)] = $version;
+            }
+        }
+        $newer = [];
+        foreach (\array_keys($newest) as $family) {
+            $versions = $found[$family] ?? [];
+            \uasort($versions, static fn(string $a, string $b): int => \version_compare($b, $a));
+            $newer = [...$newer, ...\array_keys($versions)];
+        }
+
+        return $newer;
+    }
+
+    /** @return ?array{string, string} the family and the dotted version; null for a variant (`:batch`, `-fast`) */
+    private static function version(string $id): ?array
+    {
+        return \preg_match('/^claude-([a-z]+)-(\d{1,2})(?:[.-](\d{1,2}))?(?:-\d{8})?$/', $id, $m) === 1
+            ? [$m[1], $m[2] . '.' . ($m[3] ?? '0')]
+            : null;
     }
 
     /**

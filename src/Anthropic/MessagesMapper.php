@@ -31,11 +31,11 @@ final class MessagesMapper
 
     private const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 
-    /** Families that think always: `thinking: disabled` is a 400 there. */
-    private const MANDATORY_THINKING = ['fable', 'opus-5-5', 'sonnet-5-5', 'haiku-5-5', 'mythos'];
+    /** Models that think always, the versions after 5.5 with them: `thinking: disabled` is a 400 there. */
+    private const MANDATORY_THINKING = '/^(fable|mythos|(opus|sonnet|haiku)-(5-([5-9]|\d\d)|[6-9]|\d\d)(-|$))/';
 
     /** Short names a caller may use, and the model each one means. */
-    private const ALIASES = ['sonnet' => 'sonnet-5-5', 'haiku' => 'haiku-5-5', 'opus' => 'opus-5-5', 'fable' => 'fable-5-2'];
+    private const ALIASES = ['sonnet' => 'sonnet-5-6', 'haiku' => 'haiku-5-5', 'opus' => 'opus-5-6', 'fable' => 'fable-5-2'];
 
     /**
      * @param bool $eagerToolInput Ask the API to stream the arguments of tool calls as the model writes them. Off
@@ -181,7 +181,7 @@ final class MessagesMapper
 
     /**
      * The model as its family and version, without what a host adds around the name: `anthropic.claude-opus-5-5`,
-     * `anthropic/claude-opus-5-5`, `claude-opus-5-5[1m]` and `opus` are all `opus-5-5`.
+     * `anthropic/claude-opus-5-5`, and `claude-opus-5-5[1m]` are all `opus-5-5`; `opus` is the current one.
      */
     private static function family(string $model): string
     {
@@ -200,13 +200,7 @@ final class MessagesMapper
 
     private static function acceptsThinkingDisable(string $family): bool
     {
-        foreach (self::MANDATORY_THINKING as $always) {
-            if (\str_starts_with($family, $always)) {
-                return false;
-            }
-        }
-
-        return true;
+        return \preg_match(self::MANDATORY_THINKING, $family) !== 1;
     }
 
     /** The 5.x families, Fable and Mythos think when nothing is said; 4.6–4.8 think only when asked. */

@@ -38,4 +38,25 @@ final class AnthropicCatalogTest extends AsyncTestCase
         self::assertSame(0.0000002, $models[0]->cacheReadPricePerToken);
         self::assertSame(200000, $models[1]->contextLength);
     }
+
+    public function testAModelNewerThanTheListOfTheServerComesFromTheReferenceWhenAsked(): void
+    {
+        $list = '{"data":[{"id":"claude-opus-5-5"},{"id":"claude-opus-5"},{"id":"claude-haiku-4-5-20251001"}],"has_more":false}';
+        $reference = '{"data":[' . \implode(',', \array_map(
+            static fn(string $id): string => '{"id":"anthropic/' . $id . '","name":"' . $id . '","context_length":1000000,"pricing":{"prompt":"0.000004","completion":"0.00002"}}',
+            ['claude-opus-5.6', 'claude-opus-5.6:batch', 'claude-opus-5.10', 'claude-opus-6', 'claude-opus-5.6-fast', 'claude-opus-5.5', 'claude-opus-5', 'claude-opus-4.8', 'claude-haiku-4.5', 'claude-haiku-5', 'claude-mythos-6'],
+        )) . ']}';
+        $ids = static function (bool $newer) use ($list, $reference): array {
+            $client = (new FakeHttp())->respond(200, $list)->respond(200, $reference)->client();
+
+            return \array_map(static fn($m) => $m->id, (new AnthropicCatalog($client, 'token', new OpenRouterCatalog($client), newer: $newer))->fetch());
+        };
+
+        self::assertSame(['claude-opus-5-5', 'claude-opus-5', 'claude-haiku-4-5-20251001'], $ids(false), 'the list of an account is taken as it is');
+        self::assertSame(
+            ['claude-opus-6', 'claude-opus-5-10', 'claude-opus-5-6', 'claude-haiku-5', 'claude-opus-5-5', 'claude-opus-5', 'claude-haiku-4-5-20251001'],
+            $ids(true),
+            'newer versions of the families in the list go first; variants, older versions and other families do not come in',
+        );
+    }
 }
